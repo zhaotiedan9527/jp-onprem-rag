@@ -19,7 +19,7 @@ emb = OpenAI(base_url=os.environ["EMB_BASE_URL"], api_key=key)
 print("== 1. 对话接口 ==")
 t0 = time.time()
 r = llm.chat.completions.create(
-    model="qwen3",
+    model=os.getenv("LLM_MODEL", "qwen3"),
     messages=[{"role": "user", "content": "有給休暇は入社後いつから取得できますか？一文で答えてください。"}],
     max_tokens=200,
     temperature=0.2,
@@ -29,7 +29,7 @@ print(r.choices[0].message.content)
 print(f"耗时 {time.time() - t0:.1f}s, tokens: {r.usage}")
 
 print("\n== 2. Embedding 接口 ==")
-e = emb.embeddings.create(model="bge-m3", input=["就業規則", "有給休暇の付与日数"])
+e = emb.embeddings.create(model=os.getenv("EMB_MODEL", "bge-m3"), input=["就業規則", "有給休暇の付与日数"])
 print(f"向量条数 {len(e.data)}, 维度 {len(e.data[0].embedding)}")  # bge-m3 应为 1024
 
 print("\n全部通过 ✅")

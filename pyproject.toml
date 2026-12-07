@@ -1,0 +1,14 @@
+[project]
+name = "jp-onprem-rag"
+version = "0.1.0"
+description = "On-prem Japanese document QA (vLLM + Qwen3 + bge-m3)"
+requires-python = ">=3.11"
+dependencies = [
+    "pymupdf>=1.24",
+    "numpy>=1.26",
+    "openai>=1.40",
+    "python-dotenv>=1.0",
+]
+
+[tool.uv]
+package = false

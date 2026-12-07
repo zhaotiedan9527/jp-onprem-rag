@@ -1,0 +1,58 @@
+"""问答：检索 Top-K 条款 → 拼进 prompt → 让 LLM 只根据资料回答，并注明出处。
+
+用法：uv run python -m rag.ask "入职 3 年半有几天年假？"
+"""
+import re
+import sys
+import time
+
+from openai import OpenAI
+
+from rag import config, store
+
+_llm = OpenAI(base_url=config.LLM_BASE_URL, api_key=config.API_KEY)
+
+SYSTEM = """你是樱花商事总务部的问答助手。
+规则：
+1. 只根据【资料】回答，不要编造资料以外的内容。
+2. 回答要完整：包括数字、条件和例外情况。
+3. 回答末尾用括号注明依据的条款，例如（第14条）。
+4. 资料里找不到答案时，只回答"资料中没有相关规定"。
+5. 用提问者的语言回答。"""
+
+
+def build_prompt(question: str, hits: list[dict]) -> str:
+    ctx = "\n\n".join(f"[{i + 1}] {h['source']} p.{h['page']} {h['chapter']}\n{h['text']}" for i, h in enumerate(hits))
+    # 结尾的 /no_think 是 Qwen3 的开关：关闭思考模式，回答更快
+    return f"【资料】\n{ctx}\n\n【问题】\n{question} /no_think"
+
+
+def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> dict:
+    if chunks is None:
+        chunks, vectors = store.load()
+    t0 = time.time()
+    hits = store.search(question, chunks, vectors, k)
+    t1 = time.time()
+    r = _llm.chat.completions.create(
+        model=config.LLM_MODEL,
+        messages=[{"role": "system", "content": SYSTEM},
+                  {"role": "user", "content": build_prompt(question, hits)}],
+        temperature=0.1,
+        max_tokens=512,
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},  # vLLM 用这个关思考；Ollama 会忽略
+    )
+    text = r.choices[0].message.content or ""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # 万一还是输出了思考过程，去掉
+    return {"question": question, "answer": text, "hits": hits,
+            "t_retrieve": t1 - t0, "t_generate": time.time() - t1}
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    res = answer(sys.argv[1])
+    print(res["answer"])
+    print("\n引用：")
+    for h in res["hits"]:
+        print(f"  {h['score']:.3f}  {h['source']} p.{h['page']}  {h['title']}")
+    print(f"\n检索 {res['t_retrieve']:.1f}s，生成 {res['t_generate']:.1f}s")

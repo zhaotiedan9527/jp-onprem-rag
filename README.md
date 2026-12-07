@@ -2,7 +2,19 @@
 
 面向日本企业、可本地部署的日语文档问答系统（vLLM + Qwen3 + bge-m3）。作品集项目，按 6 周计划逐步搭建。
 
-## 第 1 周：跑通推理
+## 目录
+- `deploy/gpu/start_vllm.sh`：GPU Pod 上一键启动 LLM（:8000）+ Embedding（:8001）
+- `rag/`：自写 RAG 管线（解析 → 按条切分 → 向量化 → 检索 → 生成）
+- `eval/`：评测集与评测脚本
+- `docs/notes/`：学习记录
 
-1. GPU Pod 上：`export VLLM_API_KEY=...; bash deploy/gpu/start_vllm.sh`
-2. 本地：`cp .env.example .env`（填好地址和 Key），然后 `uv run scripts/smoke_test.py`
+## 本地运行（Mac + Ollama）
+```
+cp .env.example .env
+uv sync
+uv run python -m rag.parse data/raw/樱花商事_员工手册.pdf     # 看切分结果
+uv run python -m rag.ingest data/raw/樱花商事_员工手册.pdf    # 建索引
+uv run python -m rag.ask "入职 3 年半有几天年假？"               # 提问
+uv run python -m eval.run_eval                                  # 跑评测
+```
+换成 GPU 上的 vLLM 时，只需修改 `.env` 中的地址和模型名。

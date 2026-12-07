@@ -33,16 +33,24 @@ def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> d
     t0 = time.time()
     hits = store.search(question, chunks, vectors, k)
     t1 = time.time()
+    # 关闭 Qwen3 的思考模式：Ollama 和 vLLM 的写法不一样
+    if "11434" in config.LLM_BASE_URL:      # Ollama
+        no_think = {"reasoning_effort": "none"}
+    else:                                   # vLLM
+        no_think = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
     r = _llm.chat.completions.create(
         model=config.LLM_MODEL,
         messages=[{"role": "system", "content": SYSTEM},
                   {"role": "user", "content": build_prompt(question, hits)}],
         temperature=0.1,
-        max_tokens=512,
-        extra_body={"chat_template_kwargs": {"enable_thinking": False}},  # vLLM 用这个关思考；Ollama 会忽略
+        max_tokens=2048,  # 留足余量：万一思考没关掉，思考内容也会占用 token
+        **no_think,
     )
-    text = r.choices[0].message.content or ""
+    choice = r.choices[0]
+    text = choice.message.content or ""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # 万一还是输出了思考过程，去掉
+    if not text:  # 回答为空时给出诊断信息，方便排查
+        text = f"[空回答] finish_reason={choice.finish_reason}, usage={r.usage}"
     return {"question": question, "answer": text, "hits": hits,
             "t_retrieve": t1 - t0, "t_generate": time.time() - t1}
 

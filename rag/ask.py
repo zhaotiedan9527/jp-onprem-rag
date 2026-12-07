@@ -48,7 +48,11 @@ def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> d
     )
     choice = r.choices[0]
     text = choice.message.content or ""
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # 万一还是输出了思考过程，去掉
+    # 万一还是输出了思考过程，去掉：只保留最后一个 </think> 之后的正文
+    # （Qwen3 的模板会把开头的 <think> 放在 prompt 里，所以输出里可能只有结尾的 </think>）
+    if "</think>" in text:
+        text = text.split("</think>")[-1]
+    text = text.strip()
     if not text:  # 回答为空时给出诊断信息，方便排查
         text = f"[空回答] finish_reason={choice.finish_reason}, usage={r.usage}"
     return {"question": question, "answer": text, "hits": hits,

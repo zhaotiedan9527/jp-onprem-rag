@@ -15,6 +15,8 @@ uv sync
 uv run python -m rag.parse data/raw/樱花商事_员工手册.pdf     # 看切分结果
 uv run python -m rag.ingest data/raw/樱花商事_员工手册.pdf    # 建索引
 uv run python -m rag.ask "入职 3 年半有几天年假？"               # 提问
-uv run python -m eval.run_eval                                  # 跑评测
+uv run python -m eval.run_eval                                  # 跑评测（53 题 + LLM 自动打分）
+uv run python -m eval.run_eval --limit 5                        # 先试 5 题
+uv run python -m eval.run_eval --type table                     # 只跑一类：lookup/table/multi/none/ja
 ```
 换成 GPU 上的 vLLM 时，只需修改 `.env` 中的地址和模型名。

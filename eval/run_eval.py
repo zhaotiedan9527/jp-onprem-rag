@@ -1,15 +1,27 @@
-"""评测：对 golden 集里的每道题检索 + 回答，统计 Recall@K，并把回答和标准答案并排打印出来供人工打分。
-（第 3 周会加上 LLM 自动打分）
+"""评测：对 golden 集里的每道题「检索 → 回答 → LLM 打分」，按题型统计 Recall@K 和正答率。
 
-用法：uv run python -m eval.run_eval [eval/golden_zh.jsonl]
+用法：
+  uv run python -m eval.run_eval                     # 全部 53 题
+  uv run python -m eval.run_eval --type table        # 只跑某一类：lookup / table / multi / none / ja
+  uv run python -m eval.run_eval --limit 5           # 只跑前 5 题（先试一下）
+  uv run python -m eval.run_eval --no-judge          # 不打分，只看检索和回答
+
+题型：
+  lookup 直接查找    table 查表格    multi 多条件/计算/例外
+  none   资料里没有（考模型会不会编造）    ja 日语提问
 """
+import argparse
 import json
 import re
-import sys
+import time
+from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 from rag import config, store
 from rag.ask import answer
+
+TYPE_NAMES = {"lookup": "直接查找", "table": "查表格", "multi": "多条件/计算", "none": "资料里没有", "ja": "日语提问"}
 
 
 def article_no(title: str) -> int | None:
@@ -17,33 +29,81 @@ def article_no(title: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def main(path: str):
-    golden = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("path", nargs="?", default="eval/golden_zh.jsonl")
+    ap.add_argument("--type", help="只跑某一类题")
+    ap.add_argument("--limit", type=int, help="只跑前 N 题")
+    ap.add_argument("--no-judge", action="store_true", help="不用 LLM 打分")
+    args = ap.parse_args()
+
+    golden = [json.loads(l) for l in open(args.path, encoding="utf-8") if l.strip()]
+    if args.type:
+        golden = [g for g in golden if g.get("type") == args.type]
+    if args.limit:
+        golden = golden[: args.limit]
+    if not args.no_judge:
+        from eval.judge import judge
+
     chunks, vectors = store.load()
-    hit_count = 0
-    rows = []
-    for g in golden:
+    rows, t_start = [], time.time()
+    for i, g in enumerate(golden, 1):
         res = answer(g["question"], chunks, vectors)
-        got = [(h["source"], article_no(h["title"])) for h in res["hits"]]
-        hit = (g["source"], g["article"]) in got
-        hit_count += hit
-        rows.append((g, res, hit))
-        print(f"\n=== Q{g['id']}: {g['question']}")
-        print(f"标准答案：{g['answer']}（第 {g['article']} 条）")
+        got = {(h["source"], article_no(h["title"])) for h in res["hits"]}
+        gold_arts = g.get("articles", [g["article"]] if "article" in g else [])
+        # 需要的条款全部被检索到才算命中；「资料里没有」的题不算检索
+        hit = all((g["source"], a) in got for a in gold_arts) if gold_arts else None
+        j = judge(g["question"], g["answer"], res["answer"]) if not args.no_judge else {"score": None, "reason": ""}
+        rows.append({"id": g["id"], "type": g.get("type", "-"), "question": g["question"], "gold": g["answer"],
+                     "answer": res["answer"], "hit": hit, "score": j["score"], "reason": j["reason"],
+                     "retrieved": [h["title"] for h in res["hits"]],
+                     "seconds": round(res["t_retrieve"] + res["t_generate"], 1)})
+        r = rows[-1]
+        print(f"\n=== [{i}/{len(golden)}] Q{g['id']}（{TYPE_NAMES.get(r['type'], r['type'])}）{g['question']}")
+        print(f"标准答案：{g['answer']}")
         print(f"模型回答：{res['answer']}")
-        print(f"检索到：{[f'第{a}条' if a else '-' for _, a in got]}  命中正确条款：{'✅' if hit else '❌'}  "
-              f"耗时 {res['t_retrieve'] + res['t_generate']:.1f}s")
-    print(f"\n==== Recall@{config.TOP_K}: {hit_count}/{len(golden)} = {hit_count / len(golden):.0%}")
+        hit_s = "—" if hit is None else ("✅" if hit else "❌")
+        print(f"检索到：{[f'第{a}条' if a else '-' for _, a in sorted(got, key=lambda x: x[1] or 0)]}  命中：{hit_s}  "
+              f"得分：{r['score'] if r['score'] is not None else '-'}  {r['reason']}  （{r['seconds']}s）")
+
+    # ---- 按题型汇总 ----
+    by_type = defaultdict(list)
+    for r in rows:
+        by_type[r["type"]].append(r)
+    lines = [f"# 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
+             f"模型 {config.LLM_MODEL} · Top-K {config.TOP_K} · {len(rows)} 题 · 用时 {(time.time() - t_start) / 60:.1f} 分钟", "",
+             "| 题型 | 题数 | Recall@K | 正答率（0/1/2 打分） |", "| --- | --- | --- | --- |"]
+
+    def stat(rs):
+        h = [r["hit"] for r in rs if r["hit"] is not None]
+        s = [r["score"] for r in rs if r["score"] is not None]
+        rec = f"{sum(h)}/{len(h)} = {sum(h) / len(h):.0%}" if h else "—"
+        acc = f"{sum(s)}/{2 * len(s)} = {sum(s) / (2 * len(s)):.0%}" if s else "—"
+        return rec, acc
+
+    for t in list(TYPE_NAMES) + [t for t in by_type if t not in TYPE_NAMES]:
+        if t in by_type:
+            rec, acc = stat(by_type[t])
+            lines.append(f"| {TYPE_NAMES.get(t, t)} | {len(by_type[t])} | {rec} | {acc} |")
+    rec, acc = stat(rows)
+    lines.append(f"| **合计** | {len(rows)} | {rec} | {acc} |")
+    wrong = [r for r in rows if r["score"] is not None and r["score"] < 2]
+    if wrong:
+        lines += ["", "## 没拿满分的题（请人工抽查）", ""]
+        for r in wrong:
+            miss = "检索没找到" if r["hit"] is False else "检索找到了，回答有问题"
+            lines.append(f"- Q{r['id']}（{r['score']} 分，{miss}）{r['question']}：{r['reason']}")
+    summary = "\n".join(lines)
+    print("\n" + summary)
 
     out = Path("eval/results")
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "latest.jsonl", "w", encoding="utf-8") as f:
-        for g, res, hit in rows:
-            f.write(json.dumps({"id": g["id"], "question": g["question"], "gold": g["answer"],
-                                "answer": res["answer"], "hit": hit,
-                                "retrieved": [h["title"] for h in res["hits"]]}, ensure_ascii=False) + "\n")
-    print(f"结果已保存到 {out / 'latest.jsonl'}，请对照标准答案按 0/1/2 打分")
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    (out / "latest_summary.md").write_text(summary + "\n", encoding="utf-8")
+    print(f"\n明细：{out / 'latest.jsonl'}    汇总：{out / 'latest_summary.md'}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "eval/golden_zh.jsonl")
+    main()

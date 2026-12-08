@@ -15,7 +15,7 @@ import pymupdf
 # 同时兼容中文「第 14 条」和日语「第１４条」（全角数字、汉字数字）
 NUM = r"[0-9０-９一二三四五六七八九十百]+"
 ARTICLE_RE = re.compile(rf"^第\s*{NUM}\s*条")
-CHAPTER_RE = re.compile(rf"^第\s*{NUM}\s*章")
+CHAPTER_RE = re.compile(rf"^(第\s*{NUM}\s*章|附\s*则$)")  # 「附则」也当成一章
 
 
 @dataclass

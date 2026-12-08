@@ -27,23 +27,18 @@ def build_prompt(question: str, hits: list[dict]) -> str:
     return f"【资料】\n{ctx}\n\n【问题】\n{question} /no_think"
 
 
-def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> dict:
-    if chunks is None:
-        chunks, vectors = store.load()
-    t0 = time.time()
-    hits = store.search(question, chunks, vectors, k)
-    t1 = time.time()
+def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None) -> tuple[str, str]:
+    """调用 LLM，返回 (正文, finish_reason)。评测里的「LLM 裁判」也复用这个函数。"""
     # 关闭 Qwen3 的思考模式：Ollama 和 vLLM 的写法不一样
     if "11434" in config.LLM_BASE_URL:      # Ollama
         no_think = {"reasoning_effort": "none"}
     else:                                   # vLLM
         no_think = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
     r = _llm.chat.completions.create(
-        model=config.LLM_MODEL,
-        messages=[{"role": "system", "content": SYSTEM},
-                  {"role": "user", "content": build_prompt(question, hits)}],
+        model=model or config.LLM_MODEL,
+        messages=messages,
         temperature=0.1,
-        max_tokens=2048,  # 留足余量：万一思考没关掉，思考内容也会占用 token
+        max_tokens=max_tokens,  # 留足余量：万一思考没关掉，思考内容也会占用 token
         **no_think,
     )
     choice = r.choices[0]
@@ -52,12 +47,21 @@ def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> d
     # （Qwen3 的模板会把开头的 <think> 放在 prompt 里，所以输出里可能只有结尾的 </think>）
     if "</think>" in text:
         text = text.split("</think>")[-1]
-    text = text.strip()
+    return text.strip(), choice.finish_reason
+
+
+def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> dict:
+    if chunks is None:
+        chunks, vectors = store.load()
+    t0 = time.time()
+    hits = store.search(question, chunks, vectors, k)
+    t1 = time.time()
+    text, finish = chat([{"role": "system", "content": SYSTEM},
+                         {"role": "user", "content": build_prompt(question, hits)}])
     if not text:  # 回答为空时给出诊断信息，方便排查
-        text = f"[空回答] finish_reason={choice.finish_reason}, usage={r.usage}"
+        text = f"[空回答] finish_reason={finish}"
     return {"question": question, "answer": text, "hits": hits,
             "t_retrieve": t1 - t0, "t_generate": time.time() - t1}
-
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

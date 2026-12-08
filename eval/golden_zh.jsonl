@@ -1,6 +1,53 @@
-{"id": 1, "question": "试用期多长？最长能延长到多久？", "answer": "3 个月，最长可延长至合计 6 个月", "source": "樱花商事_员工手册.pdf", "article": 4}
-{"id": 2, "question": "入职 3 年半有几天年假？", "answer": "14 天", "source": "樱花商事_员工手册.pdf", "article": 14}
-{"id": 3, "question": "每周最多能远程办公几天？试用期可以吗？", "answer": "每周最多 2 天；试用期内原则上不得远程办公", "source": "樱花商事_员工手册.pdf", "article": 10}
-{"id": 4, "question": "去大阪出差，每晚住宿费上限多少？", "answer": "每晚 1.2 万日元", "source": "樱花商事_员工手册.pdf", "article": 22}
-{"id": 5, "question": "报销要在多少天内提交？", "answer": "费用发生之日起 30 天内", "source": "樱花商事_员工手册.pdf", "article": 24}
-{"id": 6, "question": "可以把客户资料发给 ChatGPT 吗？", "answer": "不可以，除非是经信息系统部批准的服务", "source": "樱花商事_员工手册.pdf", "article": 29}
+{"id": 1, "type": "lookup", "question": "试用期多长？最长能延长到多久？", "answer": "3 个月；公司可根据表现延长，但合计不超过 6 个月", "source": "樱花商事_员工手册.pdf", "articles": [4]}
+{"id": 2, "type": "table", "question": "入职 3 年半有几天年假？", "answer": "14 天", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 3, "type": "multi", "question": "每周最多能远程办公几天？试用期可以吗？", "answer": "每周最多 2 天，需前一工作日 17:00 前申请并经上司批准；试用期内原则上不得远程办公", "source": "樱花商事_员工手册.pdf", "articles": [10]}
+{"id": 4, "type": "lookup", "question": "去大阪出差，每晚住宿费上限多少？", "answer": "每晚 1.2 万日元", "source": "樱花商事_员工手册.pdf", "articles": [22]}
+{"id": 5, "type": "lookup", "question": "报销要在多少天内提交？", "answer": "费用发生之日起 30 天内，逾期原则上不予报销", "source": "樱花商事_员工手册.pdf", "articles": [24]}
+{"id": 6, "type": "multi", "question": "可以把客户资料发给 ChatGPT 吗？", "answer": "不可以；经信息系统部批准的服务除外", "source": "樱花商事_员工手册.pdf", "articles": [29]}
+{"id": 7, "type": "lookup", "question": "对员工手册有疑问应该问哪个部门？电话多少？", "answer": "总务部，内线电话 2100", "source": "樱花商事_员工手册.pdf", "articles": [3]}
+{"id": 8, "type": "lookup", "question": "标准工作时间是几点到几点？", "answer": "9:00 至 18:00，午休 12:00–13:00，每日实际工作 8 小时，周一至周五", "source": "樱花商事_员工手册.pdf", "articles": [7]}
+{"id": 9, "type": "lookup", "question": "弹性工作制的核心工作时间是什么时候？", "answer": "10:30 至 15:00（上下班时间可在 7:00–22:00 之间安排）", "source": "樱花商事_员工手册.pdf", "articles": [8]}
+{"id": 10, "type": "lookup", "question": "每月加班最多多少小时？", "answer": "原则上每月不超过 45 小时，每年合计不超过 360 小时", "source": "樱花商事_员工手册.pdf", "articles": [12]}
+{"id": 11, "type": "lookup", "question": "工资每月几号发？", "answer": "每月 25 日；遇休息日提前到前一个工作日", "source": "樱花商事_员工手册.pdf", "articles": [19]}
+{"id": 12, "type": "lookup", "question": "通勤补贴每月上限多少？", "answer": "按最经济路线实际交通费报销，每月上限 5 万日元", "source": "樱花商事_员工手册.pdf", "articles": [21]}
+{"id": 13, "type": "lookup", "question": "生病了要怎么请假？", "answer": "当日 10:00 前联系直属上司；连续 4 天以上需医院诊断证明；每年 5 天带薪病假，超出无薪", "source": "樱花商事_员工手册.pdf", "articles": [16]}
+{"id": 14, "type": "lookup", "question": "住房补贴有多少？谁能领？", "answer": "租房且为家庭户主的员工，每月 2 万日元", "source": "樱花商事_员工手册.pdf", "articles": [28]}
+{"id": 15, "type": "lookup", "question": "公司的笔记本电脑丢了怎么办？", "answer": "24 小时内报告信息系统部", "source": "樱花商事_员工手册.pdf", "articles": [30]}
+{"id": 16, "type": "lookup", "question": "员工手册从什么时候开始施行？", "answer": "2026 年 4 月 1 日", "source": "樱花商事_员工手册.pdf", "articles": [34]}
+{"id": 17, "type": "lookup", "question": "公司的处分有哪几种？", "answer": "书面警告、减薪、降职、停职、惩戒解雇五种", "source": "樱花商事_员工手册.pdf", "articles": [32]}
+{"id": 18, "type": "lookup", "question": "入职材料要在几天内交？要交哪些？", "answer": "入职日起 5 个工作日内；身份证明复印件、学历证明、银行账户信息、紧急联系人信息", "source": "樱花商事_员工手册.pdf", "articles": [6]}
+{"id": 19, "type": "lookup", "question": "奖金一年发几次？", "answer": "每年 6 月和 12 月两次，金额按公司业绩和个人考核决定；发放日不在职的不发", "source": "樱花商事_员工手册.pdf", "articles": [20]}
+{"id": 20, "type": "table", "question": "入职刚满半年有几天年假？", "answer": "10 天（需出勤率 80% 以上）", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 21, "type": "table", "question": "工作满 5 年半有几天年假？", "answer": "18 天", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 22, "type": "table", "question": "工作 10 年的员工有几天年假？", "answer": "20 天（6.5 年及以上）", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 23, "type": "table", "question": "工作满 4 年半的员工比满 2 年半的员工多几天年假？", "answer": "多 4 天（16 天 − 12 天）", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 24, "type": "table", "question": "获得带薪年假需要满足什么条件？", "answer": "入职满 6 个月且出勤率达到 80% 以上", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 25, "type": "table", "question": "工作满 2 年（还没到 2 年半）有几天年假？", "answer": "11 天（按 1.5 年档）", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 26, "type": "multi", "question": "平日晚上 11 点还在加班，加班费按基本时薪的百分之几算？", "answer": "150%（平日加班 125% + 深夜 22:00–5:00 另加 25%）", "source": "樱花商事_员工手册.pdf", "articles": [13]}
+{"id": 27, "type": "multi", "question": "去福冈出差住 3 晚，住宿费最多能报多少？", "answer": "3 万日元（其他地区每晚上限 1 万日元 × 3）", "source": "樱花商事_员工手册.pdf", "articles": [22]}
+{"id": 28, "type": "multi", "question": "当天往返出差，单程 120 公里，有多少补贴？", "answer": "1,000 日元", "source": "樱花商事_员工手册.pdf", "articles": [23]}
+{"id": 29, "type": "multi", "question": "去名古屋出差 2 天住 1 晚，住宿费上限和餐费补贴合计最多多少？", "answer": "1.4 万日元（住宿 1 万 + 餐费 2,000 × 2 天）", "source": "樱花商事_员工手册.pdf", "articles": [22, 23]}
+{"id": 30, "type": "multi", "question": "请客户吃饭，每人 1.5 万日元，需要什么手续？", "answer": "超过每人 1 万日元，须事先获得部长批准", "source": "樱花商事_员工手册.pdf", "articles": [25]}
+{"id": 31, "type": "multi", "question": "试用期员工能申请弹性工作制吗？", "answer": "不能，转正后的员工才可申请", "source": "樱花商事_员工手册.pdf", "articles": [8]}
+{"id": 32, "type": "multi", "question": "一个月迟到 3 次会怎么样？什么算迟到？", "answer": "未经批准晚到 15 分钟以上算迟到；一个月累计 3 次由直属上司书面提醒", "source": "樱花商事_员工手册.pdf", "articles": [9]}
+{"id": 33, "type": "multi", "question": "今年没用完的年假明年还能用吗？", "answer": "可以结转到下一年度；有效期 2 年，过期作废", "source": "樱花商事_员工手册.pdf", "articles": [15]}
+{"id": 34, "type": "multi", "question": "爷爷去世可以休几天丧假？", "answer": "3 天带薪丧假", "source": "樱花商事_员工手册.pdf", "articles": [17]}
+{"id": 35, "type": "multi", "question": "男员工可以休育儿假吗？最长能休到孩子多大？", "answer": "可以，不限性别；子女满 1 岁前申请，最长到子女满 2 岁", "source": "樱花商事_员工手册.pdf", "articles": [18]}
+{"id": 36, "type": "multi", "question": "32 岁的员工体检可以选胃镜吗？", "answer": "不可以，35 岁以上才可选含胃镜的综合体检", "source": "樱花商事_员工手册.pdf", "articles": [26]}
+{"id": 37, "type": "multi", "question": "考了一个报名费 8 万日元的资格证并且合格了，能报销多少？", "answer": "全额 8 万日元（每年上限 10 万日元，需提交合格证明）", "source": "樱花商事_员工手册.pdf", "articles": [27]}
+{"id": 38, "type": "multi", "question": "想辞职要提前多久说？还要做什么？", "answer": "至少提前 1 个月向直属上司提交书面辞职申请；最后工作日前完成交接并归还公司设备", "source": "樱花商事_员工手册.pdf", "articles": [33]}
+{"id": 39, "type": "multi", "question": "派遣员工适用这本手册吗？", "answer": "不适用，本手册适用于正式员工，合同工和派遣员工另行规定", "source": "樱花商事_员工手册.pdf", "articles": [2]}
+{"id": 40, "type": "multi", "question": "减薪处分一次最多扣多少？", "answer": "单次不超过一天平均工资的一半", "source": "樱花商事_员工手册.pdf", "articles": [32]}
+{"id": 41, "type": "multi", "question": "表彰奖金最多能拿多少？什么时候评？", "answer": "5 万至 30 万日元，每年 4 月表彰", "source": "樱花商事_员工手册.pdf", "articles": [31]}
+{"id": 42, "type": "none", "question": "公司的股票期权怎么发放？", "answer": "资料中没有相关规定", "source": "樱花商事_员工手册.pdf", "articles": []}
+{"id": 43, "type": "none", "question": "公司食堂几点开门？", "answer": "资料中没有相关规定", "source": "樱花商事_员工手册.pdf", "articles": []}
+{"id": 44, "type": "none", "question": "公司停车场每月收费多少？", "answer": "资料中没有相关规定", "source": "樱花商事_员工手册.pdf", "articles": []}
+{"id": 45, "type": "none", "question": "员工生日公司会送礼物吗？", "answer": "资料中没有相关规定", "source": "樱花商事_员工手册.pdf", "articles": []}
+{"id": 46, "type": "none", "question": "可以带宠物来公司上班吗？", "answer": "资料中没有相关规定", "source": "樱花商事_员工手册.pdf", "articles": []}
+{"id": 47, "type": "none", "question": "公司的退休年龄是多少岁？", "answer": "资料中没有相关规定", "source": "樱花商事_员工手册.pdf", "articles": []}
+{"id": 48, "type": "ja", "question": "試用期間はどのくらいですか？", "answer": "3か月。延長しても合計6か月まで", "source": "樱花商事_员工手册.pdf", "articles": [4]}
+{"id": 49, "type": "ja", "question": "在宅勤務は週に何日までできますか？", "answer": "週2日まで。試用期間中は原則不可", "source": "樱花商事_员工手册.pdf", "articles": [10]}
+{"id": 50, "type": "ja", "question": "給料日はいつですか？", "answer": "毎月25日（休日の場合は前営業日）", "source": "樱花商事_员工手册.pdf", "articles": [19]}
+{"id": 51, "type": "ja", "question": "入社3年半の有給休暇は何日ですか？", "answer": "14日", "source": "樱花商事_员工手册.pdf", "articles": [14]}
+{"id": 52, "type": "ja", "question": "東京出張の宿泊費の上限はいくらですか？", "answer": "1泊1.2万円", "source": "樱花商事_员工手册.pdf", "articles": [22]}
+{"id": 53, "type": "ja", "question": "社長の名前は何ですか？", "answer": "資料に該当する規定はありません", "source": "樱花商事_员工手册.pdf", "articles": []}

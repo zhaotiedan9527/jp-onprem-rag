@@ -28,8 +28,8 @@ PROMPT = """你是严格的评分员。根据【标准答案】给【模型回�
 
 def judge(question: str, gold: str, ans: str) -> dict:
     text, _ = chat([{"role": "user", "content": PROMPT.format(q=question, gold=gold, ans=ans)}],
-                   max_tokens=1024, model=JUDGE_MODEL)
-    m = re.search(r"\{.*\}", text, re.S)
+                   max_tokens=2048, model=JUDGE_MODEL)
+    m = re.search(r"\{[^{}]*\}\s*$", text, re.S) or re.search(r"\{.*\}", text, re.S)
     try:
         d = json.loads(m.group(0))
         score = int(d["score"])
@@ -37,7 +37,7 @@ def judge(question: str, gold: str, ans: str) -> dict:
             return {"score": score, "reason": str(d.get("reason", ""))}
     except Exception:
         pass
-    m = re.search(r'"?score"?\s*[:：]\s*([012])', text)  # JSON 不规范时兜底
-    if m:
-        return {"score": int(m.group(1)), "reason": text[:100]}
+    ms = re.findall(r'"?score"?\s*[:：]\s*([012])', text)  # JSON 不规范时兜底：取最后一个分数
+    if ms:
+        return {"score": int(ms[-1]), "reason": text[-100:]}
     return {"score": None, "reason": f"[裁判输出无法解析] {text[:100]}"}

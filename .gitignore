@@ -7,3 +7,5 @@ data/raw/
 data/index/
 eval/results/
 data/export/
+.env.*
+!.env.example

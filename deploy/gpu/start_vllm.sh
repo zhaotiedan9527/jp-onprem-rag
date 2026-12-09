@@ -8,11 +8,14 @@ set -euo pipefail
 LLM_MODEL="${LLM_MODEL:-Qwen/Qwen3-32B-AWQ}"
 EMB_MODEL="${EMB_MODEL:-BAAI/bge-m3}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
-WS="${WORKSPACE:-/workspace}"          # Network Volume 挂载点，模型和 venv 都放这里，停机不丢
+WS="${WORKSPACE:-/workspace}"          # venv、日志放这里（容器盘，读写快）
 VENV="$WS/venv"
+# 模型文件放持久硬盘：挂了 Global volume（/models）就存那里，停机不丢、下次不用重新下载
+if [ -d /models ]; then MODEL_DIR=/models; else MODEL_DIR="$WS"; fi
 
-export HF_HOME="$WS/hf"                # 模型缓存
+export HF_HOME="${HF_HOME:-$MODEL_DIR/hf}"   # 模型缓存
 export UV_CACHE_DIR="$WS/.uv-cache"
+echo "[info] 模型缓存目录: $HF_HOME"
 mkdir -p "$WS/logs"
 
 # 1) 第一次运行时把 vLLM 装进 Volume 上的 venv，之后直接复用

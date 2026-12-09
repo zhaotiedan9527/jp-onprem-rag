@@ -18,7 +18,7 @@
 {"id": 18, "type": "lookup", "question": "不妊治療のための休業は最長どのくらい取れますか？", "answer": "休業開始日の属する事業年度を含む引き続く5事業年度の期間において、最長1年間", "question_zh": "不孕治疗可以休多久？", "source": "モデル就業規則.pdf", "articles": [29]}
 {"id": 19, "type": "lookup", "question": "私傷病による休職期間が満了しても治らない場合はどうなりますか？", "answer": "休職期間の満了をもって退職となる", "question_zh": "病休期满还没好会怎样？", "source": "モデル就業規則.pdf", "articles": [9]}
 {"id": 20, "type": "lookup", "question": "退職後も会社の機密を守る義務はありますか？", "answer": "ある。在職中及び退職後も、業務上知り得た会社・取引先等の機密を漏洩してはならない", "question_zh": "离职后还要保密吗？", "source": "モデル就業規則.pdf", "articles": [11]}
-{"id": 21, "type": "lookup", "question": "懲戒解雇された者にも退職金は支払われますか？", "answer": "第68条第2項により懲戒解雇された者には、退職金の全部又は一部を支給しないことがある", "question_zh": "被惩戒解雇还给退职金吗？", "source": "モデル就業規則.pdf", "articles": [54]}
+{"id": 21, "type": "lookup", "question": "懲戒解雇された者にも退職金は支払われますか？", "answer": "懲戒解雇された者には、退職金の全部又は一部を支給しないことがある", "question_zh": "被惩戒解雇还给退职金吗？", "source": "モデル就業規則.pdf", "articles": [54]}
 {"id": 22, "type": "table", "question": "勤続3年6か月の労働者には年次有給休暇が何日付与されますか？", "answer": "14日", "question_zh": "工龄3年半有几天年假？", "source": "モデル就業規則.pdf", "articles": [23]}
 {"id": 23, "type": "table", "question": "勤続6年6か月以上の場合、年次有給休暇は何日ですか？", "answer": "20日", "question_zh": "工龄6年半以上年假几天？", "source": "モデル就業規則.pdf", "articles": [23]}
 {"id": 24, "type": "table", "question": "週3日勤務のパートタイマーが勤続6か月になったら、年次有給休暇は何日ですか？", "answer": "5日", "question_zh": "每周上3天班的兼职，满6个月有几天年假？", "source": "モデル就業規則.pdf", "articles": [23]}

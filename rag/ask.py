@@ -20,7 +20,8 @@ SYSTEM = """你是公司规章制度（员工手册、就业规则）的问答�
 4. 资料里找不到答案时，只回答"资料中没有相关规定"（日语提问时回答「資料に該当する規定はありません」）。
 5. 必须用提问的语言回答：日语问题用日语回答，中文问题用中文回答。
 6. 资料是模板时，数值可能是空白（如「  か月」「月額    円」）：这时说明"规则中未填写，由各公司自行规定"，不要自己补数字。
-7. 资料中同一条有多个［例］写法时，分别简要说明。"""
+7. 资料中同一条有多个［例］写法时，分别简要说明。
+8. 注意「ただし／但是」后面的例外和扣除规定，以及「〜を超え〜以下」这类范围：先确定适用哪一档，再回答。"""
 
 
 def build_prompt(question: str, hits: list[dict]) -> str:
@@ -52,11 +53,11 @@ def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None)
     return text.strip(), choice.finish_reason
 
 
-def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K) -> dict:
+def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K, source: str | None = None) -> dict:
     if chunks is None:
         chunks, vectors = store.load()
     t0 = time.time()
-    hits = store.search(question, chunks, vectors, k)
+    hits = store.search(question, chunks, vectors, k, source=source)
     t1 = time.time()
     text, finish = chat([{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": build_prompt(question, hits)}])

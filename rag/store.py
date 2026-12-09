@@ -36,8 +36,13 @@ def load(index_dir: str = config.INDEX_DIR) -> tuple[list[dict], np.ndarray]:
     return chunks, np.load(d / "vectors.npy")
 
 
-def search(query: str, chunks: list[dict], vectors: np.ndarray, k: int = config.TOP_K) -> list[dict]:
+def search(query: str, chunks: list[dict], vectors: np.ndarray, k: int = config.TOP_K,
+           source: str | None = None) -> list[dict]:
+    """source：只在这份文档里找（元数据过滤）。不同公司的规则混在一起检索，会张冠李戴。"""
     q = embed([query])[0]
     scores = vectors @ q  # 向量都已归一化，点积 = 余弦相似度
+    if source:
+        mask = np.array([c["source"] == source for c in chunks])
+        scores = np.where(mask, scores, -np.inf)
     top = np.argsort(-scores)[:k]
     return [{**chunks[i], "score": float(scores[i])} for i in top]

@@ -20,7 +20,7 @@ CHAPTER_RE = re.compile(rf"^(第\s*{NUM}\s*章|附\s*[则則]$)")  # 「附则 /
 TITLE_RE = re.compile(r"^（[^）]{1,40}）$")                         # 条文前单独一行的标题，如「（目的）」
 COMMENT_RE = re.compile(rf"^【\s*(第\s*{NUM}\s*条)[^】]*】")         # 解说，如「【第１条  目的】」
 PAGE_NO_RE = re.compile(r"^[-－]\s*[0-9０-９]+\s*[-－]$")             # 页眉页码「- 10 -」
-MAX_CHARS = 800                                                     # 超过就按句号再切开
+MAX_CHARS = 1000                                                    # 超过就按句号再切开
 
 
 @dataclass
@@ -69,14 +69,20 @@ def _is_toc_page(lines: list[str]) -> bool:
 
 
 def _split_long(c: Chunk) -> list[Chunk]:
-    """太长的块（主要是解说）按句号切成不超过 MAX_CHARS 的几段，每段开头带上标题。"""
+    """太长的块（主要是解说、长条文）切成不超过 MAX_CHARS 的几段，后面几段开头带上标题。
+    优先在「項」的边界切（「。２ 前項…」这种：句号后紧跟项号），这样「ただし…」这样的但书
+    不会和它所属的那一项分开；一项本身太长时才退回按句号切。"""
     if len(c.text) <= MAX_CHARS or c.text.lstrip().startswith("|"):
         return [c]
+    paras = re.split(r"(?<=[。\n])(?=[２-９]|[１-９][０-９]\s)", c.text)
+    units = []
+    for p in paras:
+        units += [p] if len(p) <= MAX_CHARS else re.split(r"(?<=。)", p)
     parts, buf = [], ""
-    for sent in re.split(r"(?<=。)", c.text):
-        if buf and len(buf) + len(sent) > MAX_CHARS:
+    for u in units:
+        if buf and len(buf) + len(u) > MAX_CHARS:
             parts.append(buf); buf = ""
-        buf += sent
+        buf += u
     if buf:
         parts.append(buf)
     return [Chunk(c.id, c.source, c.page, c.chapter, c.title,

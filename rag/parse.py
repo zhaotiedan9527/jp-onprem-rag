@@ -14,8 +14,13 @@ import pymupdf
 
 # 同时兼容中文「第 14 条」和日语「第１４条」（全角数字、汉字数字）
 NUM = r"[0-9０-９一二三四五六七八九十百]+"
-ARTICLE_RE = re.compile(rf"^第\s*{NUM}\s*条")
-CHAPTER_RE = re.compile(rf"^(第\s*{NUM}\s*章|附\s*则$)")  # 「附则」也当成一章
+ARTICLE_RE = re.compile(rf"^第\s*{NUM}\s*条(?=[\s（(]|$)")  # 后面要跟空格或「（」，排除解说里折行开头的「第１２条）。」
+CHAPTER_RE = re.compile(rf"^(第\s*{NUM}\s*章|附\s*[则則]$)")  # 「附则 / 附則」也当成一章
+# 以下是为日语「モデル就業規則」加的规则（对中文手册没有影响）
+TITLE_RE = re.compile(r"^（[^）]{1,40}）$")                         # 条文前单独一行的标题，如「（目的）」
+COMMENT_RE = re.compile(rf"^【\s*(第\s*{NUM}\s*条)[^】]*】")         # 解说，如「【第１条  目的】」
+PAGE_NO_RE = re.compile(r"^[-－]\s*[0-9０-９]+\s*[-－]$")             # 页眉页码「- 10 -」
+MAX_CHARS = 800                                                     # 超过就按句号再切开
 
 
 @dataclass
@@ -57,27 +62,65 @@ def _join(a: str, b: str) -> str:
     return a + b
 
 
+def _is_toc_page(lines: list[str]) -> bool:
+    """目录页：很多行带「……」引导点（连续 2 个以上）。目录里的「第 X 条」不能当成正文。
+    注意正文里也有单个「…」（如第２４条「…６時間」），所以只看连续的。"""
+    return sum("……" in l for l in lines) >= 2
+
+
+def _split_long(c: Chunk) -> list[Chunk]:
+    """太长的块（主要是解说）按句号切成不超过 MAX_CHARS 的几段，每段开头带上标题。"""
+    if len(c.text) <= MAX_CHARS or c.text.lstrip().startswith("|"):
+        return [c]
+    parts, buf = [], ""
+    for sent in re.split(r"(?<=。)", c.text):
+        if buf and len(buf) + len(sent) > MAX_CHARS:
+            parts.append(buf); buf = ""
+        buf += sent
+    if buf:
+        parts.append(buf)
+    return [Chunk(c.id, c.source, c.page, c.chapter, c.title,
+                  t if i == 0 else f"{c.title}（続き）{t}") for i, t in enumerate(parts)]
+
+
 def parse_pdf(path: str | Path) -> list[Chunk]:
     path = Path(path)
     doc = pymupdf.open(path)
     chunks: list[Chunk] = []
     chapter, cur = "", None  # cur = [page, title, text]
+    pending_title = ""       # 条文前单独一行的「（标题）」
     preamble: list[str] = []
 
     def flush():
         if cur:
-            n = len(chunks) + 1
-            chunks.append(Chunk(f"{path.stem}#{n}", path.name, cur[0], chapter, cur[1], cur[2].strip()))
+            chunks.append(Chunk("", path.name, cur[0], chapter, cur[1], cur[2].strip()))
 
     for page in doc:
-        for _, line in _page_items(page):
+        items = [l for _, l in _page_items(page)]
+        if _is_toc_page(items):
+            continue
+        for line in items:
+            if PAGE_NO_RE.match(line) or (len(line) <= 2 and not CHAPTER_RE.match(line)):
+                continue  # 页码、竖排图表拆出来的单字
+            if TITLE_RE.match(line):
+                pending_title = line
+                continue
             if CHAPTER_RE.match(line):
-                flush(); cur = None
-                chapter = line
+                flush()
+                chapter = re.sub(r"\s+", " ", line)
+                cur = [page.number + 1, f"{chapter} 概要", ""]  # 章开头的说明文字
             elif ARTICLE_RE.match(line):
                 flush()
                 m = re.match(rf"^(第\s*{NUM}\s*条(?:（[^）]*）)?)", line)
-                cur = [page.number + 1, m.group(1), line]
+                title = m.group(1)
+                if pending_title and "（" not in title:
+                    title += pending_title
+                    line = pending_title + line
+                cur = [page.number + 1, title, line]
+            elif COMMENT_RE.match(line):         # 解说单独成块，和条文本身分开
+                flush()
+                art = re.sub(r"\s+", "", COMMENT_RE.match(line).group(1))
+                cur = [page.number + 1, f"{art} 解説", line]
             elif line.startswith("|"):          # 表格：单独成段，保留换行
                 if cur:
                     cur[2] += "\n" + line + "\n"
@@ -87,9 +130,13 @@ def parse_pdf(path: str | Path) -> list[Chunk]:
                 cur[2] = cur[2] + line if cur[2].endswith("\n") else _join(cur[2], line)
             else:
                 preamble.append(line)
+            pending_title = ""
     flush()
     if preamble:  # 文档开头的标题、说明，也作为一块
-        chunks.insert(0, Chunk(f"{path.stem}#0", path.name, 1, "", "前言", "".join(preamble)))
+        chunks.insert(0, Chunk("", path.name, 1, "", "前言", "".join(preamble)))
+    chunks = [p for c in chunks if c.text for p in _split_long(c)]
+    for i, c in enumerate(chunks):
+        c.id = f"{path.stem}#{i}"
     return chunks
 
 

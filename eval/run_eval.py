@@ -21,7 +21,8 @@ from pathlib import Path
 from rag import config, store
 from rag.ask import answer
 
-TYPE_NAMES = {"lookup": "直接查找", "table": "查表格", "multi": "多条件/计算", "none": "资料里没有", "ja": "日语提问"}
+TYPE_NAMES = {"lookup": "直接查找", "table": "查表格", "multi": "多条件/计算", "none": "资料里没有", "ja": "日语提问",
+              "blank": "模板空白", "comment": "解说", "zh": "中文问日语资料"}
 
 
 def article_no(title: str) -> int | None:

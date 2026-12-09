@@ -18,5 +18,7 @@ uv run python -m rag.ask "入职 3 年半有几天年假？"               # 提
 uv run python -m eval.run_eval                                  # 跑评测（53 题 + LLM 自动打分）
 uv run python -m eval.run_eval --limit 5                        # 先试 5 题
 uv run python -m eval.run_eval --type table                     # 只跑一类：lookup/table/multi/none/ja
+uv run python -m rag.ingest data/raw/*.pdf                      # 中文手册 + 日语モデル就業規則 一起建索引
+uv run python -m eval.run_eval eval/golden_ja.jsonl             # 日语评测（50 题，多了 blank/comment/zh 三类）
 ```
 换成 GPU 上的 vLLM 时，只需修改 `.env` 中的地址和模型名。

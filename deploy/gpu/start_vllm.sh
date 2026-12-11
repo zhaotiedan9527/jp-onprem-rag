@@ -90,6 +90,7 @@ if [ -f /etc/nginx/nginx.conf ] && grep -q "listen 8001;" /etc/nginx/nginx.conf;
     sed -i "/listen 8001;/a\\        location /v1/rerank { proxy_pass http://localhost:$RERANK_PORT; proxy_set_header Authorization \$http_authorization; }" /etc/nginx/nginx.conf
   fi
   nginx -t && nginx -s reload
+  sleep 3   # reload 后 nginx 要一两秒才换上新配置，马上测会误报失败
   RERANK_TEST_URL="http://localhost:8001/v1/rerank"
 else
   RERANK_TEST_URL="http://localhost:$RERANK_PORT/v1/rerank"   # 没有 nginx 的环境：需要自己开放 8003 端口

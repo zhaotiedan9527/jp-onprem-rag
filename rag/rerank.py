@@ -1,0 +1,55 @@
+"""Reranker（重排序）：向量检索先粗筛出 N 块，再用 bge-reranker-v2-m3 精细打分，只留最好的 K 块。
+
+为什么更准：
+- 向量检索（bge-m3）是「问题一个向量、条文一个向量」分别算好再比距离，快但粗。
+- Reranker 是把「问题 + 条文」拼在一起读一遍再打分（Cross-Encoder），能看出
+  「这段是不是真的在回答这个问题」，慢但准。所以只对粗筛后的十几块用它。
+
+两种运行方式（.env 里二选一）：
+- RERANK_BASE_URL=https://<POD_ID>-8001.proxy.runpod.net/v1   → 调 Pod 上 vLLM 的 /v1/rerank
+- RERANK_LOCAL=1  → 在 Mac 上本地跑（需要先 uv add sentence-transformers，第一次会下载约 2GB 模型）
+"""
+import os
+
+import httpx
+
+from rag import config
+
+RERANK_BASE_URL = os.getenv("RERANK_BASE_URL", "")
+RERANK_MODEL = os.getenv("RERANK_MODEL", "bge-reranker")          # vLLM 的 served-model-name
+RERANK_LOCAL = os.getenv("RERANK_LOCAL", "") == "1"
+_local = None
+
+
+def available() -> bool:
+    return bool(RERANK_BASE_URL) or RERANK_LOCAL
+
+
+def scores(query: str, docs: list[str]) -> list[float]:
+    """返回每个 doc 和 query 的相关度分数（越大越相关），顺序与 docs 相同。"""
+    if RERANK_BASE_URL:
+        r = httpx.post(f"{RERANK_BASE_URL}/rerank",
+                       headers={"Authorization": f"Bearer {config.API_KEY}"},
+                       json={"model": RERANK_MODEL, "query": query, "documents": docs},
+                       timeout=60)
+        r.raise_for_status()
+        out = [0.0] * len(docs)
+        for item in r.json()["results"]:
+            out[item["index"]] = item["relevance_score"]
+        return out
+    if RERANK_LOCAL:
+        global _local
+        if _local is None:
+            from sentence_transformers import CrossEncoder
+            _local = CrossEncoder("BAAI/bge-reranker-v2-m3", max_length=1024)
+        return [float(s) for s in _local.predict([(query, d) for d in docs])]
+    raise RuntimeError("没有配置 reranker：在 .env 里设 RERANK_BASE_URL 或 RERANK_LOCAL=1")
+
+
+def rerank(query: str, hits: list[dict], k: int) -> list[dict]:
+    """hits 是向量检索的粗筛结果；按 reranker 分数重新排序后取前 k 个。
+    原来的向量分数保留在 vec_score 里，方便对比。"""
+    s = scores(query, [h["text"] for h in hits])
+    for h, sc in zip(hits, s):
+        h["vec_score"], h["score"] = h["score"], sc
+    return sorted(hits, key=lambda h: -h["score"])[:k]

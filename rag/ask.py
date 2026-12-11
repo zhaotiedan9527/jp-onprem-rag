@@ -8,7 +8,7 @@ import time
 
 from openai import OpenAI
 
-from rag import config, store
+from rag import config, rerank as rr, store
 
 _llm = OpenAI(base_url=config.LLM_BASE_URL, api_key=config.API_KEY)
 
@@ -53,11 +53,16 @@ def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None)
     return text.strip(), choice.finish_reason
 
 
-def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K, source: str | None = None) -> dict:
+def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K, source: str | None = None,
+           rerank_n: int = 0) -> dict:
+    """rerank_n > 0：先向量检索 rerank_n 块，再用 reranker 选出最好的 k 块；0 = 不用 reranker。"""
     if chunks is None:
         chunks, vectors = store.load()
     t0 = time.time()
-    hits = store.search(question, chunks, vectors, k, source=source)
+    if rerank_n:
+        hits = rr.rerank(question, store.search(question, chunks, vectors, rerank_n, source=source), k)
+    else:
+        hits = store.search(question, chunks, vectors, k, source=source)
     t1 = time.time()
     text, finish = chat([{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": build_prompt(question, hits)}])

@@ -37,6 +37,8 @@ def main():
     ap.add_argument("--limit", type=int, help="只跑前 N 题")
     ap.add_argument("--no-judge", action="store_true", help="不用 LLM 打分")
     ap.add_argument("--k", type=int, default=config.TOP_K, help="检索 Top-K（默认取 .env 的 TOP_K）")
+    ap.add_argument("--rerank", type=int, default=0, metavar="N",
+                    help="先向量检索 N 块，再用 reranker 选出 K 块（如 --rerank 15）；默认 0 = 不用")
     ap.add_argument("--no-filter", action="store_true", help="不按文档过滤，在所有文档里一起检索（对比用）")
     args = ap.parse_args()
 
@@ -51,7 +53,7 @@ def main():
     chunks, vectors = store.load()
     rows, t_start = [], time.time()
     for i, g in enumerate(golden, 1):
-        res = answer(g["question"], chunks, vectors, k=args.k, source=None if args.no_filter else g["source"])
+        res = answer(g["question"], chunks, vectors, k=args.k, source=None if args.no_filter else g["source"], rerank_n=args.rerank)
         got = {(h["source"], article_no(h["title"])) for h in res["hits"]}
         gold_arts = g.get("articles", [g["article"]] if "article" in g else [])
         # 需要的条款全部被检索到才算命中；「资料里没有」的题不算检索
@@ -74,7 +76,7 @@ def main():
     for r in rows:
         by_type[r["type"]].append(r)
     lines = [f"# 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.LLM_MODEL} · Top-K {args.k} · {'不过滤' if args.no_filter else '按文档过滤'} · {len(rows)} 题 · 用时 {(time.time() - t_start) / 60:.1f} 分钟", "",
+             f"模型 {config.LLM_MODEL} · Top-K {args.k} · {f'Rerank {args.rerank}→{args.k}' if args.rerank else '无 Rerank'} · {'不过滤' if args.no_filter else '按文档过滤'} · {len(rows)} 题 · 用时 {(time.time() - t_start) / 60:.1f} 分钟", "",
              "| 题型 | 题数 | Recall@K | 正答率（0/1/2 打分） |", "| --- | --- | --- | --- |"]
 
     def stat(rs):

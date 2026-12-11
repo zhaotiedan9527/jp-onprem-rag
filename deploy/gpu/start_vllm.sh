@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 RunPod GPU Pod 里一键启动：LLM（:8000）+ Embedding（:8001），都是 OpenAI 兼容接口。
+# 在 RunPod GPU Pod 里一键启动：LLM（:8000）+ Embedding（:8001）+ Reranker（:8001/v1/rerank），都是 OpenAI 兼容接口。
 # 用法：export VLLM_API_KEY=xxx; bash deploy/gpu/start_vllm.sh
 set -euo pipefail
 
@@ -7,6 +7,7 @@ set -euo pipefail
 
 LLM_MODEL="${LLM_MODEL:-Qwen/Qwen3-32B-AWQ}"
 EMB_MODEL="${EMB_MODEL:-BAAI/bge-m3}"
+RERANK_MODEL="${RERANK_MODEL:-BAAI/bge-reranker-v2-m3}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16384}"
 WS="${WORKSPACE:-/workspace}"          # venv、日志放这里（容器盘，读写快）
 VENV="$WS/venv"
@@ -72,5 +73,30 @@ curl -sf -H "Authorization: Bearer $VLLM_API_KEY" -H "Content-Type: application/
   -d '{"model":"bge-m3","input":"test"}' "http://localhost:8001/v1/embeddings" >/dev/null \
   && echo "[ok] 向量接口（外部端口 8001）测试通过" || echo "[error] 向量接口测试失败，请看 $WS/logs/emb.log"
 
+# 4) Reranker：bge-reranker-v2-m3（约 0.6B，很小），本机 8003。
+# Pod 只开放了 8000/8001 两个外部端口，所以不新开端口，而是让 nginx 把 8001 上的 /v1/rerank 转给 8003。
+RERANK_PORT=8003
+nohup vllm serve "$RERANK_MODEL" \
+  --served-model-name bge-reranker \
+  --runner pooling \
+  --host 0.0.0.0 --port "$RERANK_PORT" \
+  --api-key "$VLLM_API_KEY" \
+  --max-model-len 4096 \
+  --gpu-memory-utilization 0.06 \
+  > "$WS/logs/rerank.log" 2>&1 &
+wait_ready "$RERANK_PORT" "Reranker ($RERANK_MODEL)"
+if [ -f /etc/nginx/nginx.conf ] && grep -q "listen 8001;" /etc/nginx/nginx.conf; then
+  if ! grep -q "localhost:$RERANK_PORT" /etc/nginx/nginx.conf; then
+    sed -i "/listen 8001;/a\\        location /v1/rerank { proxy_pass http://localhost:$RERANK_PORT; proxy_set_header Authorization \$http_authorization; }" /etc/nginx/nginx.conf
+  fi
+  nginx -t && nginx -s reload
+  RERANK_TEST_URL="http://localhost:8001/v1/rerank"
+else
+  RERANK_TEST_URL="http://localhost:$RERANK_PORT/v1/rerank"   # 没有 nginx 的环境：需要自己开放 8003 端口
+fi
+curl -sf -H "Authorization: Bearer $VLLM_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"bge-reranker","query":"有給休暇","documents":["年次有給休暇は10日","賞与は年2回"]}' "$RERANK_TEST_URL" >/dev/null \
+  && echo "[ok] Reranker 接口（外部 8001/v1/rerank）测试通过" || echo "[error] Reranker 测试失败，请看 $WS/logs/rerank.log"
+
 nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv
-echo "[done] 日志: $WS/logs/llm.log, $WS/logs/emb.log"
+echo "[done] 日志: $WS/logs/llm.log, $WS/logs/emb.log, $WS/logs/rerank.log"

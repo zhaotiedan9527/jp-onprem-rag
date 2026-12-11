@@ -31,7 +31,9 @@ def scores(query: str, docs: list[str]) -> list[float]:
         req = urllib.request.Request(
             f"{RERANK_BASE_URL}/rerank",
             data=json.dumps({"model": RERANK_MODEL, "query": query, "documents": docs}).encode(),
-            headers={"Authorization": f"Bearer {config.API_KEY}", "Content-Type": "application/json"})
+            headers={"Authorization": f"Bearer {config.API_KEY}", "Content-Type": "application/json",
+                     # RunPod 的代理（Cloudflare）会拦截 Python 默认的 User-Agent「Python-urllib」→ 403
+                     "User-Agent": "jp-onprem-rag/0.1"})
         with urllib.request.urlopen(req, timeout=60) as r:
             data = json.load(r)
         out = [0.0] * len(docs)

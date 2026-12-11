@@ -9,9 +9,9 @@
 - RERANK_BASE_URL=https://<POD_ID>-8001.proxy.runpod.net/v1   → 调 Pod 上 vLLM 的 /v1/rerank
 - RERANK_LOCAL=1  → 在 Mac 上本地跑（需要先 uv add sentence-transformers，第一次会下载约 2GB 模型）
 """
+import json
 import os
-
-import httpx
+import urllib.request
 
 from rag import config
 
@@ -28,13 +28,14 @@ def available() -> bool:
 def scores(query: str, docs: list[str]) -> list[float]:
     """返回每个 doc 和 query 的相关度分数（越大越相关），顺序与 docs 相同。"""
     if RERANK_BASE_URL:
-        r = httpx.post(f"{RERANK_BASE_URL}/rerank",
-                       headers={"Authorization": f"Bearer {config.API_KEY}"},
-                       json={"model": RERANK_MODEL, "query": query, "documents": docs},
-                       timeout=60)
-        r.raise_for_status()
+        req = urllib.request.Request(
+            f"{RERANK_BASE_URL}/rerank",
+            data=json.dumps({"model": RERANK_MODEL, "query": query, "documents": docs}).encode(),
+            headers={"Authorization": f"Bearer {config.API_KEY}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = json.load(r)
         out = [0.0] * len(docs)
-        for item in r.json()["results"]:
+        for item in data["results"]:
             out[item["index"]] = item["relevance_score"]
         return out
     if RERANK_LOCAL:

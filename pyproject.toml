@@ -8,6 +8,8 @@ dependencies = [
     "numpy>=1.26",
     "openai>=1.40",
     "python-dotenv>=1.0",
+    "fastapi>=0.168.0",
+    "uvicorn[standard]>=0.56.0",
 ]
 
 [tool.uv]

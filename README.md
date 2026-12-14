@@ -22,3 +22,18 @@ uv run python -m rag.ingest data/raw/*.pdf                      # 中文手册 +
 uv run python -m eval.run_eval eval/golden_ja.jsonl             # 日语评测（50 题，多了 blank/comment/zh 三类）
 ```
 换成 GPU 上的 vLLM 时，只需修改 `.env` 中的地址和模型名。
+
+## API（FastAPI）
+
+```bash
+uv run uvicorn api.main:app --reload --port 8080   # 启动
+open http://localhost:8080/docs                     # 自动生成的接口文档，可直接试
+curl -s localhost:8080/ask -H 'Content-Type: application/json' \
+  -d '{"question":"産後何週間は働けませんか？","source":"モデル就業規則.pdf"}'
+```
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /health` | 健康检查（索引块数、模型名、reranker 是否可用） |
+| `GET /sources` | 可检索的文档列表 |
+| `POST /ask` | `{question, source?, k?, rerank?}` → `{answer, citations[], seconds}` |

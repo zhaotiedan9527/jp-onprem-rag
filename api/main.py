@@ -1,0 +1,82 @@
+"""RAG 问答 API（FastAPI）。
+
+把 rag/ 里现成的检索 + 生成包装成 HTTP 接口，以后的网页前端、Dify、数据库工具调用都走这里。
+
+启动：uv run uvicorn api.main:app --reload --port 8080
+文档：浏览器打开 http://localhost:8080/docs （自动生成，可以直接在页面上试）
+"""
+import time
+from collections import Counter
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from rag import config, rerank, store
+from rag.ask import answer
+
+INDEX: dict = {}  # 启动时把索引读进内存，之后每次请求直接用，不用重复读文件
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    INDEX["chunks"], INDEX["vectors"] = store.load()
+    print(f"[api] 索引已加载：{len(INDEX['chunks'])} 块，LLM={config.LLM_MODEL}")
+    yield
+
+
+app = FastAPI(title="jp-onprem-rag API", version="0.1.0",
+              description="社内規程 QA（オンプレ RAG）：bge-m3 检索 + 可选 reranker + Qwen3 生成", lifespan=lifespan)
+
+
+# ---------- 请求 / 响应的数据格式（Pydantic 会自动校验，并显示在 /docs 里） ----------
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=1000, examples=["年次有給休暇は何日もらえますか？"])
+    source: str | None = Field(None, description="只在这份文档里检索（不填 = 所有文档）",
+                               examples=["モデル就業規則.pdf"])
+    k: int = Field(config.TOP_K, ge=1, le=10, description="交给大模型的条文块数")
+    rerank: int = Field(0, ge=0, le=50, description="先检索 N 块再用 reranker 选出 k 块；0 = 不用")
+
+
+class Citation(BaseModel):
+    source: str
+    page: int
+    title: str
+    score: float
+    text: str
+
+
+class AskResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    seconds: dict[str, float]
+
+
+# ---------- 接口 ----------
+@app.get("/health", summary="健康检查")
+def health():
+    return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": config.LLM_MODEL,
+            "reranker": rerank.available()}
+
+
+@app.get("/sources", summary="可检索的文档列表")
+def sources():
+    cnt = Counter(c["source"] for c in INDEX["chunks"])
+    return [{"source": s, "chunks": n} for s, n in cnt.items()]
+
+
+@app.post("/ask", response_model=AskResponse, summary="提问：检索 → 生成，返回回答和出处")
+def ask(req: AskRequest):
+    if req.source and req.source not in {c["source"] for c in INDEX["chunks"]}:
+        raise HTTPException(404, f"没有这份文档：{req.source}（可用文档见 GET /sources）")
+    if req.rerank and not rerank.available():
+        raise HTTPException(400, "没有配置 reranker（.env 里的 RERANK_BASE_URL）")
+    t0 = time.time()
+    res = answer(req.question, INDEX["chunks"], INDEX["vectors"], k=req.k, source=req.source, rerank_n=req.rerank)
+    return AskResponse(
+        answer=res["answer"],
+        citations=[Citation(source=h["source"], page=h["page"], title=h["title"],
+                            score=round(h["score"], 4), text=h["text"][:300]) for h in res["hits"]],
+        seconds={"retrieve": round(res["t_retrieve"], 2), "generate": round(res["t_generate"], 2),
+                 "total": round(time.time() - t0, 2)},
+    )

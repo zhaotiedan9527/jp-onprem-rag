@@ -33,8 +33,10 @@ app = FastAPI(title="jp-onprem-rag API", version="0.1.0",
               description="社内規程 QA（オンプレ RAG）：bge-m3 检索 + 可选 reranker + Qwen3 生成", lifespan=lifespan)
 
 # 允许网页前端（另一个端口，例如 localhost:3000）从浏览器直接调用这个 API
+# 开发时前端端口可能是 3000、3001…，也可能用 127.0.0.1 打开，所以本机的任意端口都放行
 app.add_middleware(CORSMiddleware,
-                   allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
+                   allow_origins=[o for o in os.getenv("CORS_ORIGINS", "").split(",") if o],
+                   allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
                    allow_methods=["*"], allow_headers=["*"])
 
 

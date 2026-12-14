@@ -61,6 +61,22 @@ def get_profile(employee_no: str) -> dict:
     }
 
 
+# 第23条の付与日数表。添字 = 勤続 6か月, 1年6か月, …, 6年6か月以上
+GRANT_TABLE_FULL = [10, 11, 12, 14, 16, 18, 20]
+GRANT_TABLE_PART = {4: [7, 8, 9, 10, 12, 13, 15], 3: [5, 6, 6, 8, 9, 10, 11],   # 週所定労働日数ごと（第23条第2項）
+                    2: [3, 4, 4, 5, 6, 6, 7], 1: [1, 2, 2, 2, 3, 3, 3]}
+
+
+def grant_days(e: dict, months: int) -> int:
+    """勤続 months か月の時点で付与される日数（出勤率8割以上が前提）。
+    规则是固定的，所以在代码里算，不让大模型去查表计算（大模型算数容易错）。"""
+    idx = min(max((months - 6) // 12, 0), 6)
+    weekly_hours = e["weekly_days"] * float(e["daily_hours"])
+    if weekly_hours < 30 and e["weekly_days"] <= 4:
+        return GRANT_TABLE_PART[e["weekly_days"]][idx]
+    return GRANT_TABLE_FULL[idx]
+
+
 def get_leave_balance(employee_no: str) -> dict:
     """年休の残日数。取得は古い付与分から消化する（第23条第8項：繰越分から取得）。時効は付与日から2年（第23条第7項）。"""
     e = _employee(employee_no)
@@ -101,6 +117,8 @@ def get_leave_balance(employee_no: str) -> dict:
         "有効な付与": valid,
         "残日数合計": _num(sum((left[i] for i, g in enumerate(grants) if g["grant_date"] <= t < g["expires_on"]), Decimal(0))),
         "次回付与日": nxt.isoformat(),
+        "次回付与日数（予定）": grant_days(e, _months_between(h, nxt)),
+        "次回付与の条件": "直近1年間の出勤率が8割以上であること（第23条第1項）",
         "年5日取得義務": obligation,
         "備考": "取得は古い付与分から消化。時間単位年休は 時間数÷1日の所定労働時間 で日数換算。",
     }

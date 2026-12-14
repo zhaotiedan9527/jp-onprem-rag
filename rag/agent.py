@@ -10,6 +10,8 @@
 import json
 from collections.abc import Iterator
 
+from openai import BadRequestError
+
 from rag import config, hr
 from rag.ask import _llm, _no_think, retrieve
 
@@ -17,8 +19,9 @@ MAX_STEPS = 5
 
 SYSTEM = """あなたは「さくらテック株式会社」の社内アシスタントです。今日は {today}。いま話している相手（ログイン中の社員）は {name}（{dept}）です。
 ルール：
+0. 質問と同じ言語で答える。中国語の質問には必ず中国語で答える。
 1. 規則・制度の質問は search_rules で就業規則を検索し、その内容だけに基づいて答える。推測しない。
-2. 「私の」「自分の」など本人の状況（残日数、勤続年数、取得履歴など）は、get_my_profile / get_my_leave_balance / get_my_leave_history で本人のデータを取得して答える。
+2. 「私の」「自分の」など本人の状況（残日数、次回付与日・日数、勤続年数、取得履歴など）は、必ず get_my_profile / get_my_leave_balance / get_my_leave_history で本人のデータを取得してから答える。ツールで取得していない日付や日数を答えてはいけない。
 3. 本人の状況についての質問は、必要なら規則とデータの両方を使い、計算の根拠も示す。
 4. ツールは本人のデータしか取得できない。他の社員の情報を求められたら「他の社員の情報はお答えできません」と答える。
 5. 回答の末尾に根拠を括弧で示す。条文は「第23条」、データは「人事データ：年休残日数」のように書き、ツール名（get_my_… など）は書かない。
@@ -37,7 +40,7 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "get_my_leave_balance",
-        "description": "ログイン中の本人の年次有給休暇の残日数・付与日・時効・次回付与日・年5日取得義務の状況を取得する。",
+        "description": "ログイン中の本人の年次有給休暇の残日数・付与日・時効・次回付与日と次回付与日数・年5日取得義務の状況を取得する。",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "get_my_leave_history",
@@ -74,9 +77,13 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     cites: list[dict] = []
     for step in range(MAX_STEPS):
         last = step == MAX_STEPS - 1
-        stream = _llm.chat.completions.create(
-            model=config.LLM_MODEL, messages=messages, temperature=0.1, max_tokens=2048, stream=True,
-            tools=None if last else TOOLS, **_no_think())
+        kw = dict(model=config.LLM_MODEL, messages=messages, temperature=0.1, max_tokens=2048, stream=True,
+                  tools=None if last else TOOLS, **_no_think())
+        try:
+            # 第 1 轮强制至少调用一个工具：小模型有时不查就直接"编"答案，这样能保证回答有依据
+            stream = _llm.chat.completions.create(**kw, **({"tool_choice": "required"} if step == 0 else {}))
+        except BadRequestError:  # 有的服务（旧版 Ollama 等）不支持 tool_choice，退回自动选择
+            stream = _llm.chat.completions.create(**kw)
         text, calls = "", {}  # calls: index → {id, name, arguments}（流式时工具调用是分片到达的，要拼起来）
         for ev in stream:
             if not ev.choices:
@@ -113,5 +120,6 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
                 result = _run_tool(c["name"], args, employee_no, source, chunks, vectors, cites)
             except Exception as e:  # 工具出错也告诉模型，让它向用户说明
                 result = f"エラー：{e}"
+            print(f"[agent] {employee_no} step{step} {c['name']}({args}) → {result[:80]!r}")  # 方便在后端终端里排查
             yield ("tool", {"name": c["name"], "label": TOOL_LABELS.get(c["name"], c["name"]), "args": args})
             messages.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": result})

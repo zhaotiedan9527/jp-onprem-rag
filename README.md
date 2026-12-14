@@ -37,3 +37,15 @@ curl -s localhost:8080/ask -H 'Content-Type: application/json' \
 | `GET /health` | 健康检查（索引块数、模型名、reranker 是否可用） |
 | `GET /sources` | 可检索的文档列表 |
 | `POST /ask` | `{question, source?, k?, rerank?}` → `{answer, citations[], seconds}` |
+
+## 人事数据库 + Agent（工具调用）
+
+```bash
+docker compose up -d db                     # PostgreSQL（自动建表 + 虚构员工数据，db/init/）
+uv run uvicorn api.main:app --reload --port 8080
+cd web && npm run dev                       # 右上角「ログイン」选一个员工 → 问「私の年休はあと何日？」
+```
+
+- `rag/hr.py`：数据访问层（只读账号；查谁由登录用户决定，模型无法指定员工 ID）
+- `rag/agent.py`：Tool Calling 循环。工具：`search_rules` / `get_my_profile` / `get_my_leave_balance` / `get_my_leave_history`
+- `POST /chat/stream`：Agent 的流式接口（事件 `tool` 显示调用了哪个工具）

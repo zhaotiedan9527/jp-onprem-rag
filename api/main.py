@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from rag import config, rerank, store
+from rag import agent, config, hr, rerank, store
 from rag.ask import answer, chat_stream, messages_for, retrieve
 
 INDEX: dict = {}  # 启动时把索引读进内存，之后每次请求直接用，不用重复读文件
@@ -123,6 +123,42 @@ def ask_stream(req: AskRequest):
             yield _sse("done", {"retrieve": round(t1 - t0, 2), "generate": round(time.time() - t1, 2),
                                 "total": round(time.time() - t0, 2)})
         except Exception as e:  # 流已经开始后不能再改 HTTP 状态码，只能用事件告诉前端
+            yield _sse("error", str(e))
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------------- Agent：规则 + 人事数据库 ----------------
+class ChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=1000, examples=["私の年休はあと何日残っていますか？"])
+    employee_no: str = Field(..., description="登录用户的社员番号（演示用；正式系统由登录认证决定）", examples=["E1001"])
+    source: str | None = Field("モデル就業規則.pdf", description="查规则时用哪份文档")
+
+
+@app.get("/users", summary="演示用：可选的登录用户（虚构员工）")
+def users():
+    try:
+        return hr.list_employees()
+    except Exception as e:
+        raise HTTPException(503, f"人事データベースに接続できません：{e}")
+
+
+@app.post("/chat/stream", summary="Agent（流式）：模型自己决定查规则还是查本人数据，再回答")
+def chat_stream_api(req: ChatRequest):
+    """事件：tool（调用了哪个工具）/ token / reset / citations / done / error"""
+    if req.source and req.source not in {c["source"] for c in INDEX["chunks"]}:
+        raise HTTPException(404, f"没有这份文档：{req.source}")
+
+    def gen():
+        t0 = time.time()
+        try:
+            for kind, data in agent.run(req.question, req.employee_no, INDEX["chunks"], INDEX["vectors"], req.source):
+                if kind == "citations":
+                    data = [_citation(h).model_dump() for h in data]
+                yield _sse(kind, data)
+            yield _sse("done", {"retrieve": 0, "generate": round(time.time() - t0, 2), "total": round(time.time() - t0, 2)})
+        except Exception as e:
             yield _sse("error", str(e))
 
     return StreamingResponse(gen(), media_type="text/event-stream",

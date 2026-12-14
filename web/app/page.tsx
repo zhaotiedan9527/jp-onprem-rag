@@ -1,12 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { API_URL, askStream, fetchSources, type Citation, type Source, type Timing } from "@/lib/api";
+import {
+  API_URL,
+  askStream,
+  fetchSources,
+  fetchUsers,
+  type Citation,
+  type Source,
+  type Timing,
+  type ToolCall,
+  type User,
+} from "@/lib/api";
 
 type Msg = {
   role: "user" | "assistant";
   text: string;
   citations?: Citation[];
+  tools?: ToolCall[];
   timing?: Timing;
   error?: string;
   streaming?: boolean;
@@ -17,6 +28,13 @@ const EXAMPLES = [
   "産後何週間は働けませんか？例外はありますか？",
   "副業・兼業はできますか？",
   "每月加班超过60小时的部分，加班费率是多少？",
+];
+// 登录后（Agent 模式）的示例：需要「规则 + 本人数据」一起才能回答
+const EXAMPLES_ME = [
+  "私の年休はあと何日残っていますか？",
+  "今年はあと何日年休を取らないといけませんか？",
+  "次に年休が付与されるのはいつで、何日もらえますか？",
+  "我今年休了几天年假？",
 ];
 
 // 回答里的 **太字** 只做最简单的渲染，其余保持原样（换行保留）
@@ -35,6 +53,8 @@ export default function Home() {
   const [source, setSource] = useState("");
   const [useRerank, setUseRerank] = useState(false);
   const [rerankOk, setRerankOk] = useState(false);
+  const [users, setUsers] = useState<User[]>([]);
+  const [me, setMe] = useState(""); // 登录用户的社员番号（演示用）。空 = 未登录，只做规则问答
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [selected, setSelected] = useState<number | null>(null); // 右侧面板显示哪条回答的出处
   const [focusCite, setFocusCite] = useState<number | null>(null);
@@ -53,6 +73,9 @@ export default function Home() {
         setSource((ja ?? s[0])?.source ?? "");
       })
       .catch(() => setApiError(`API（${API_URL}）に接続できません。uvicorn が起動しているか確認してください。`));
+    fetchUsers()
+      .then(setUsers)
+      .catch(() => {}); // 数据库没启动时，只是不能选登录用户，规则问答照常可用
     fetch(`${API_URL}/health`)
       .then((r) => r.json())
       .then((h) => setRerankOk(!!h.reranker))
@@ -79,8 +102,9 @@ export default function Home() {
     abortRef.current = ctrl;
     try {
       await askStream(
-        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0 },
+        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0, employee_no: me || undefined },
         {
+          onTool: (t) => patchLast((m) => ({ ...m, tools: [...(m.tools ?? []), t] })),
           onCitations: (c) => patchLast((m) => ({ ...m, citations: c })),
           onToken: (t) => patchLast((m) => ({ ...m, text: m.text + t })),
           onReset: (t) => patchLast((m) => ({ ...m, text: t })),
@@ -110,6 +134,22 @@ export default function Home() {
           </div>
         </div>
         <div className="ml-auto flex items-center gap-4 text-sm">
+          <label className="flex items-center gap-2" title="デモ用：本番ではログイン（SSO）で決まります">
+            <span className="text-slate-500">ログイン</span>
+            <select
+              value={me}
+              onChange={(e) => setMe(e.target.value)}
+              disabled={users.length === 0}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-40"
+            >
+              <option value="">未ログイン（規程QAのみ）</option>
+              {users.map((u) => (
+                <option key={u.employee_no} value={u.employee_no}>
+                  {u.name}（{u.department}・{u.employment_type}）
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="flex items-center gap-2">
             <span className="text-slate-500">対象文書</span>
             <select
@@ -139,10 +179,16 @@ export default function Home() {
           <div className="flex-1 overflow-y-auto px-6 py-6">
             {msgs.length === 0 && (
               <div className="mx-auto mt-16 max-w-xl text-center">
-                <p className="text-lg font-medium">就業規則について質問してください</p>
-                <p className="mt-1 text-sm text-slate-500">日本語・中国語どちらでも OK。回答の根拠となった条文が右側に表示されます。</p>
+                <p className="text-lg font-medium">
+                  {me ? "就業規則とあなたの人事データをもとに回答します" : "就業規則について質問してください"}
+                </p>
+                <p className="mt-1 text-sm text-slate-500">
+                  {me
+                    ? "「私の年休は？」のような質問は、本人のデータだけを参照して回答します。"
+                    : "日本語・中国語どちらでも OK。右上でログインすると、本人の年休データも使えます。"}
+                </p>
                 <div className="mt-6 grid gap-2 sm:grid-cols-2">
-                  {EXAMPLES.map((q) => (
+                  {(me ? EXAMPLES_ME : EXAMPLES).map((q) => (
                     <button
                       key={q}
                       onClick={() => send(q)}
@@ -168,7 +214,18 @@ export default function Home() {
                       selected === i ? "border-indigo-300" : "border-slate-200"
                     }`}
                   >
-                    {m.streaming && !m.text && !m.citations && <p className="text-sm text-slate-400">条文を検索中…</p>}
+                    {m.tools && m.tools.length > 0 && (
+                      <div className="mb-2 flex flex-wrap gap-1.5">
+                        {m.tools.map((t, j) => (
+                          <span key={j} className="rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-800 ring-1 ring-amber-200">
+                            🔧 {t.label}
+                            {typeof t.args.query === "string" ? `：${t.args.query}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {m.streaming && !m.text && !m.citations && !m.tools && <p className="text-sm text-slate-400">{me ? "考え中…" : "条文を検索中…"}</p>}
+                    {m.streaming && !m.text && m.tools && <p className="text-sm text-slate-400">考え中…</p>}
                     {m.streaming && !m.text && m.citations && <p className="text-sm text-slate-400">回答を生成中…</p>}
                     <div className="leading-relaxed whitespace-pre-wrap">
                       <RichText text={m.text} />

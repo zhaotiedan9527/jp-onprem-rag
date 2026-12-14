@@ -1,0 +1,117 @@
+"""Agent：大模型自己决定调用哪些「工具」（查规则 / 查本人人事数据），再综合回答。
+
+流程（OpenAI 兼容的 Tool Calling）：
+  1. 把问题 + 工具说明发给模型
+  2. 模型如果回 tool_calls（"我要调用 get_my_leave_balance"），我们就在服务器上执行，把结果发回去
+  3. 重复，直到模型直接给出回答（最多 MAX_STEPS 轮）
+
+安全：工具没有「员工 ID」参数。查谁的数据由服务器根据登录用户（employee_no）决定，模型无法越权。
+"""
+import json
+from collections.abc import Iterator
+
+from rag import config, hr
+from rag.ask import _llm, _no_think, retrieve
+
+MAX_STEPS = 5
+
+SYSTEM = """あなたは「さくらテック株式会社」の社内アシスタントです。今日は {today}。いま話している相手（ログイン中の社員）は {name}（{dept}）です。
+ルール：
+1. 規則・制度の質問は search_rules で就業規則を検索し、その内容だけに基づいて答える。推測しない。
+2. 「私の」「自分の」など本人の状況（残日数、勤続年数、取得履歴など）は、get_my_profile / get_my_leave_balance / get_my_leave_history で本人のデータを取得して答える。
+3. 本人の状況についての質問は、必要なら規則とデータの両方を使い、計算の根拠も示す。
+4. ツールは本人のデータしか取得できない。他の社員の情報を求められたら「他の社員の情報はお答えできません」と答える。
+5. 回答の末尾に根拠（条文番号、データ名）を括弧で示す。
+6. 質問と同じ言語で答える（日本語の質問には日本語、中国語の質問には中国語）。"""
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "search_rules",
+        "description": "就業規則（社内規程）を検索して、関連する条文を返す。規則・制度・手続きの質問に使う。",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "検索したい内容（例：年次有給休暇の付与日数）"}},
+            "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "get_my_profile",
+        "description": "ログイン中の本人の社員情報（部署、雇用区分、入社日、勤続年数、週所定労働日数など）を取得する。",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "get_my_leave_balance",
+        "description": "ログイン中の本人の年次有給休暇の残日数・付与日・時効・次回付与日・年5日取得義務の状況を取得する。",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "get_my_leave_history",
+        "description": "ログイン中の本人の年次有給休暇の取得履歴を取得する。",
+        "parameters": {"type": "object", "properties": {
+            "year": {"type": "integer", "description": "年で絞り込む場合（例：2026）。省略すると全期間。"}}}}},
+]
+
+TOOL_LABELS = {"search_rules": "就業規則を検索", "get_my_profile": "社員情報を取得",
+               "get_my_leave_balance": "年休残日数を取得", "get_my_leave_history": "年休取得履歴を取得"}
+
+
+def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunks, vectors, cites: list) -> str:
+    """在服务器上执行工具。employee_no 来自登录信息，不来自模型。"""
+    if name == "search_rules":
+        hits = retrieve(args.get("query", ""), chunks, vectors, k=3, source=source)
+        cites.extend(h for h in hits if h["id"] not in {c["id"] for c in cites})
+        return "\n\n".join(f"[{h['title']}]（p.{h['page']}）\n{h['text']}" for h in hits)
+    if name == "get_my_profile":
+        return json.dumps(hr.get_profile(employee_no), ensure_ascii=False)
+    if name == "get_my_leave_balance":
+        return json.dumps(hr.get_leave_balance(employee_no), ensure_ascii=False)
+    if name == "get_my_leave_history":
+        return json.dumps(hr.get_leave_history(employee_no, args.get("year")), ensure_ascii=False)
+    return f"未知のツール：{name}"
+
+
+def run(question: str, employee_no: str, chunks, vectors, source: str | None = None) -> Iterator[tuple[str, object]]:
+    """一边执行一边 yield 事件，给 API 做流式输出：
+    ("tool", {...}) 调用了哪个工具 / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
+    me = hr.get_profile(employee_no)
+    messages = [{"role": "system", "content": SYSTEM.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
+                {"role": "user", "content": question}]
+    cites: list[dict] = []
+    for step in range(MAX_STEPS):
+        last = step == MAX_STEPS - 1
+        stream = _llm.chat.completions.create(
+            model=config.LLM_MODEL, messages=messages, temperature=0.1, max_tokens=2048, stream=True,
+            tools=None if last else TOOLS, **_no_think())
+        text, calls = "", {}  # calls: index → {id, name, arguments}（流式时工具调用是分片到达的，要拼起来）
+        for ev in stream:
+            if not ev.choices:
+                continue
+            d = ev.choices[0].delta
+            for tc in d.tool_calls or []:
+                c = calls.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+                c["id"] = tc.id or c["id"]
+                if tc.function:
+                    c["name"] += tc.function.name or ""
+                    c["arguments"] += tc.function.arguments or ""
+            if d.content:
+                prev, text = text, text + d.content
+                if "</think>" in text and "</think>" not in prev:
+                    yield ("reset", text.split("</think>")[-1].lstrip())
+                elif not calls:
+                    yield ("token", d.content)
+        if not calls:  # 没有要调用的工具 → 这就是最终回答
+            if cites:
+                yield ("citations", cites)
+            return
+        # 执行工具，把结果加进对话，再问一次模型
+        messages.append({"role": "assistant", "content": text or None, "tool_calls": [
+            {"id": c["id"] or f"call_{i}", "type": "function", "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
+            for i, c in sorted(calls.items())]})
+        if text:
+            yield ("reset", "")  # 调工具前模型说的话（如「調べます」）不当作回答
+        for i, c in sorted(calls.items()):
+            try:
+                args = json.loads(c["arguments"] or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            try:
+                result = _run_tool(c["name"], args, employee_no, source, chunks, vectors, cites)
+            except Exception as e:  # 工具出错也告诉模型，让它向用户说明
+                result = f"エラー：{e}"
+            yield ("tool", {"name": c["name"], "label": TOOL_LABELS.get(c["name"], c["name"]), "args": args})
+            messages.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": result})

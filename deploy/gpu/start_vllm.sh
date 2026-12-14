@@ -39,7 +39,7 @@ wait_ready () {  # 等接口可用
   echo "[ok] $name 已就绪: http://localhost:$port"
 }
 
-# 2) LLM：Qwen3-32B AWQ 4bit，占 80% 显存（A6000/A40 不支持 FP8，所以用 AWQ）
+# 2) LLM：Qwen3-32B AWQ 4bit；打开 Tool Calling（Agent 查数据库要用，Qwen3 用 hermes 格式），占 80% 显存（A6000/A40 不支持 FP8，所以用 AWQ）
 nohup vllm serve "$LLM_MODEL" \
   --served-model-name qwen3 \
   --host 0.0.0.0 --port 8000 \
@@ -47,6 +47,7 @@ nohup vllm serve "$LLM_MODEL" \
   --max-model-len "$MAX_MODEL_LEN" \
   --gpu-memory-utilization 0.80 \
   --enable-prefix-caching \
+  --enable-auto-tool-choice --tool-call-parser hermes \
   > "$WS/logs/llm.log" 2>&1 &
 wait_ready 8000 "LLM ($LLM_MODEL)"
 

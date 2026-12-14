@@ -4,6 +4,8 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080
 export type Citation = { source: string; page: number; title: string; score: number; text: string };
 export type Timing = { retrieve: number; generate: number; total: number };
 export type Source = { source: string; chunks: number };
+export type User = { employee_no: string; name: string; department: string; employment_type: string };
+export type ToolCall = { name: string; label: string; args: Record<string, unknown> };
 
 export async function fetchSources(): Promise<Source[]> {
   const r = await fetch(`${API_URL}/sources`);
@@ -11,7 +13,14 @@ export async function fetchSources(): Promise<Source[]> {
   return r.json();
 }
 
+export async function fetchUsers(): Promise<User[]> {
+  const r = await fetch(`${API_URL}/users`);
+  if (!r.ok) throw new Error(`GET /users ${r.status}`);
+  return r.json();
+}
+
 type Handlers = {
+  onTool?: (t: ToolCall) => void; // Agent 调用了哪个工具（只有 /chat/stream 会发）
   onCitations: (c: Citation[]) => void;
   onToken: (t: string) => void;
   onReset: (t: string) => void; // 模型输出了思考过程时，用 </think> 之后的正文替换掉已显示的内容
@@ -25,11 +34,13 @@ type Handlers = {
  * 浏览器自带的 EventSource 只支持 GET，所以这里用 fetch + 读取流 自己解析。
  */
 export async function askStream(
-  body: { question: string; source?: string; k?: number; rerank?: number },
+  body: { question: string; source?: string; k?: number; rerank?: number; employee_no?: string },
   h: Handlers,
   signal?: AbortSignal,
 ) {
-  const r = await fetch(`${API_URL}/ask/stream`, {
+  // 选了登录用户 → Agent 接口（规则 + 本人人事数据）；没选 → 普通的规则问答
+  const path = body.employee_no ? "/chat/stream" : "/ask/stream";
+  const r = await fetch(`${API_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -58,6 +69,7 @@ export async function askStream(
       else if (event === "token") h.onToken(payload);
       else if (event === "reset") h.onReset(payload);
       else if (event === "done") h.onDone(payload);
+      else if (event === "tool") h.onTool?.(payload);
       else if (event === "error") throw new Error(payload);
     }
   }

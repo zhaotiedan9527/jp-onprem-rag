@@ -1,7 +1,8 @@
 """Agent：大模型自己决定调用哪些「工具」（查规则 / 查本人人事数据），再综合回答。
 
 流程（OpenAI 兼容的 Tool Calling）：
-  1. 把问题 + 工具说明发给模型
+  0. 先由服务器确定性地取好本人数据 + 相关条文（不依赖小模型"想起来"去查）
+  1. 把问题 + 已取得的数据 + 工具说明发给模型
   2. 模型如果回 tool_calls（"我要调用 get_my_leave_balance"），我们就在服务器上执行，把结果发回去
   3. 重复，直到模型直接给出回答（最多 MAX_STEPS 轮）
 
@@ -9,8 +10,6 @@
 """
 import json
 from collections.abc import Iterator
-
-from openai import BadRequestError
 
 from rag import config, hr
 from rag.ask import _llm, _no_think, retrieve
@@ -75,15 +74,29 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     messages = [{"role": "system", "content": SYSTEM.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
                 {"role": "user", "content": question}]
     cites: list[dict] = []
+
+    # 事前取得：本人データと関連条文は、モデルに任せず先にサーバー側で必ず取得しておく。
+    # 小さいモデル（4B）は「ツールを呼ばずに答えを作る」ことがあり、Ollama は tool_choice=required も無視するため。
+    # 取得結果は「モデルが呼んだツール」と同じ形で会話に入れるので、モデルはそのまま使える。追加の検索はモデルが自分で呼べる。
+    pre = [("get_my_profile", {}), ("get_my_leave_balance", {}),
+           ("get_my_leave_history", {"year": hr.today().year}), ("search_rules", {"query": question})]
+    messages.append({"role": "assistant", "content": None, "tool_calls": [
+        {"id": f"pre_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}
+        for i, (n, a) in enumerate(pre)]})
+    for i, (n, a) in enumerate(pre):
+        try:
+            result = _run_tool(n, a, employee_no, source, chunks, vectors, cites)
+        except Exception as e:
+            result = f"エラー：{e}"
+        print(f"[agent] {employee_no} pre {n}({a}) → {result[:80]!r}")
+        yield ("tool", {"name": n, "label": TOOL_LABELS.get(n, n), "args": a})
+        messages.append({"role": "tool", "tool_call_id": f"pre_{i}", "content": result})
+
     for step in range(MAX_STEPS):
         last = step == MAX_STEPS - 1
         kw = dict(model=config.LLM_MODEL, messages=messages, temperature=0.1, max_tokens=2048, stream=True,
                   tools=None if last else TOOLS, **_no_think())
-        try:
-            # 第 1 轮强制至少调用一个工具：小模型有时不查就直接"编"答案，这样能保证回答有依据
-            stream = _llm.chat.completions.create(**kw, **({"tool_choice": "required"} if step == 0 else {}))
-        except BadRequestError:  # 有的服务（旧版 Ollama 等）不支持 tool_choice，退回自动选择
-            stream = _llm.chat.completions.create(**kw)
+        stream = _llm.chat.completions.create(**kw)
         text, calls = "", {}  # calls: index → {id, name, arguments}（流式时工具调用是分片到达的，要拼起来）
         for ev in stream:
             if not ev.choices:

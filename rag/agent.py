@@ -9,6 +9,7 @@
 安全：工具没有「员工 ID」参数。查谁的数据由服务器根据登录用户（employee_no）决定，模型无法越权。
 """
 import json
+import re
 from collections.abc import Iterator
 
 from rag import config, hr
@@ -67,6 +68,14 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
     return f"未知のツール：{name}"
 
 
+def _answer_lang_note(question: str) -> str:
+    """回答语言也由代码判断：4B 模型常常无视「用提问的语言回答」。
+    有汉字但没有平假名/片假名 → 当作中文提问。"""
+    if re.search(r"[\u4e00-\u9fff]", question) and not re.search(r"[\u3040-\u30ff]", question):
+        return "【重要】この質問は中国語です。回答は必ず中国語（简体中文）で書くこと。日本語で答えてはいけない。"
+    return "回答は日本語で書くこと。"
+
+
 def run(question: str, employee_no: str, chunks, vectors, source: str | None = None) -> Iterator[tuple[str, object]]:
     """一边执行一边 yield 事件，给 API 做流式输出：
     ("tool", {...}) 调用了哪个工具 / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
@@ -91,6 +100,8 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
         print(f"[agent] {employee_no} pre {n}({a}) → {result[:80]!r}")
         yield ("tool", {"name": n, "label": TOOL_LABELS.get(n, n), "args": a})
         messages.append({"role": "tool", "tool_call_id": f"pre_{i}", "content": result})
+    # 放在最后（离生成最近），小模型才会遵守
+    messages.append({"role": "user", "content": _answer_lang_note(question)})
 
     for step in range(MAX_STEPS):
         last = step == MAX_STEPS - 1

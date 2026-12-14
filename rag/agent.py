@@ -64,7 +64,11 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
     if name == "get_my_leave_balance":
         return json.dumps(hr.get_leave_balance(employee_no), ensure_ascii=False)
     if name == "get_my_leave_history":
-        return json.dumps(hr.get_leave_history(employee_no, args.get("year")), ensure_ascii=False)
+        rows = hr.get_leave_history(employee_no, args.get("year"))
+        # 合計は代码算好再给模型：小模型容易把「取得 3 回」说成「3 日」
+        total = round(sum(r["日数"] or 0 for r in rows), 2)
+        return json.dumps({"対象年": args.get("year") or "全期間", "取得回数": len(rows), "取得日数合計": total,
+                           "明細": rows}, ensure_ascii=False)
     return f"未知のツール：{name}"
 
 

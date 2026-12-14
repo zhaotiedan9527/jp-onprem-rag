@@ -1,0 +1,272 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { API_URL, askStream, fetchSources, type Citation, type Source, type Timing } from "@/lib/api";
+
+type Msg = {
+  role: "user" | "assistant";
+  text: string;
+  citations?: Citation[];
+  timing?: Timing;
+  error?: string;
+  streaming?: boolean;
+};
+
+const EXAMPLES = [
+  "勤続3年6か月で年次有給休暇は何日ですか？",
+  "産後何週間は働けませんか？例外はありますか？",
+  "副業・兼業はできますか？",
+  "每月加班超过60小时的部分，加班费率是多少？",
+];
+
+// 回答里的 **太字** 只做最简单的渲染，其余保持原样（换行保留）
+function RichText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\*\*[^*]+\*\*)/g).map((p, i) =>
+        p.startsWith("**") && p.endsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong> : <span key={i}>{p}</span>,
+      )}
+    </>
+  );
+}
+
+export default function Home() {
+  const [sources, setSources] = useState<Source[]>([]);
+  const [source, setSource] = useState("");
+  const [useRerank, setUseRerank] = useState(false);
+  const [rerankOk, setRerankOk] = useState(false);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [selected, setSelected] = useState<number | null>(null); // 右侧面板显示哪条回答的出处
+  const [focusCite, setFocusCite] = useState<number | null>(null);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [apiError, setApiError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  // 启动时读取文档列表和 reranker 是否可用
+  useEffect(() => {
+    fetchSources()
+      .then((s) => {
+        setSources(s);
+        const ja = s.find((x) => x.source.includes("就業規則"));
+        setSource((ja ?? s[0])?.source ?? "");
+      })
+      .catch(() => setApiError(`API（${API_URL}）に接続できません。uvicorn が起動しているか確認してください。`));
+    fetch(`${API_URL}/health`)
+      .then((r) => r.json())
+      .then((h) => setRerankOk(!!h.reranker))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs]);
+
+  // 更新最后一条（正在生成的）回答
+  const patchLast = (f: (m: Msg) => Msg) => setMsgs((ms) => [...ms.slice(0, -1), f(ms[ms.length - 1])]);
+
+  async function send(q: string) {
+    const question = q.trim();
+    if (!question || busy) return;
+    setInput("");
+    setBusy(true);
+    const idx = msgs.length + 1; // 这次回答在列表里的位置
+    setMsgs((ms) => [...ms, { role: "user", text: question }, { role: "assistant", text: "", streaming: true }]);
+    setSelected(idx);
+    setFocusCite(null);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      await askStream(
+        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0 },
+        {
+          onCitations: (c) => patchLast((m) => ({ ...m, citations: c })),
+          onToken: (t) => patchLast((m) => ({ ...m, text: m.text + t })),
+          onReset: (t) => patchLast((m) => ({ ...m, text: t })),
+          onDone: (t) => patchLast((m) => ({ ...m, timing: t })),
+        },
+        ctrl.signal,
+      );
+    } catch (e) {
+      if (!ctrl.signal.aborted) patchLast((m) => ({ ...m, error: String(e instanceof Error ? e.message : e) }));
+    } finally {
+      patchLast((m) => ({ ...m, streaming: false }));
+      setBusy(false);
+    }
+  }
+
+  const panel = selected !== null ? msgs[selected] : undefined;
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* ---------- 顶栏 ---------- */}
+      <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">規</div>
+          <div>
+            <h1 className="text-base font-semibold leading-tight">社内規程 QA</h1>
+            <p className="text-xs text-slate-500">オンプレ RAG · 回答には必ず根拠条文を表示</p>
+          </div>
+        </div>
+        <div className="ml-auto flex items-center gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <span className="text-slate-500">対象文書</span>
+            <select
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1"
+            >
+              {sources.map((s) => (
+                <option key={s.source} value={s.source}>
+                  {s.source.replace(/\.pdf$/, "")}（{s.chunks}）
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={`flex items-center gap-1.5 ${rerankOk ? "" : "opacity-40"}`} title={rerankOk ? "" : "reranker 未設定"}>
+            <input type="checkbox" disabled={!rerankOk} checked={useRerank} onChange={(e) => setUseRerank(e.target.checked)} />
+            Reranker
+          </label>
+        </div>
+      </header>
+
+      {apiError && <div className="bg-red-50 px-6 py-2 text-sm text-red-700">{apiError}</div>}
+
+      <div className="flex min-h-0 flex-1">
+        {/* ---------- 左：对话 ---------- */}
+        <main className="flex min-w-0 flex-1 flex-col">
+          <div className="flex-1 overflow-y-auto px-6 py-6">
+            {msgs.length === 0 && (
+              <div className="mx-auto mt-16 max-w-xl text-center">
+                <p className="text-lg font-medium">就業規則について質問してください</p>
+                <p className="mt-1 text-sm text-slate-500">日本語・中国語どちらでも OK。回答の根拠となった条文が右側に表示されます。</p>
+                <div className="mt-6 grid gap-2 sm:grid-cols-2">
+                  {EXAMPLES.map((q) => (
+                    <button
+                      key={q}
+                      onClick={() => send(q)}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-sm hover:border-indigo-400 hover:bg-indigo-50"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="mx-auto flex max-w-3xl flex-col gap-4">
+              {msgs.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={i} className="max-w-[80%] self-end rounded-2xl rounded-br-sm bg-indigo-600 px-4 py-2 text-white whitespace-pre-wrap">
+                    {m.text}
+                  </div>
+                ) : (
+                  <div
+                    key={i}
+                    onClick={() => setSelected(i)}
+                    className={`max-w-[90%] cursor-pointer self-start rounded-2xl rounded-bl-sm border bg-white px-4 py-3 shadow-sm ${
+                      selected === i ? "border-indigo-300" : "border-slate-200"
+                    }`}
+                  >
+                    {m.streaming && !m.text && !m.citations && <p className="text-sm text-slate-400">条文を検索中…</p>}
+                    {m.streaming && !m.text && m.citations && <p className="text-sm text-slate-400">回答を生成中…</p>}
+                    <div className="leading-relaxed whitespace-pre-wrap">
+                      <RichText text={m.text} />
+                      {m.streaming && m.text && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-slate-400 align-middle" />}
+                    </div>
+                    {m.error && <p className="mt-2 text-sm text-red-600">エラー：{m.error}</p>}
+                    {m.citations && m.citations.length > 0 && (
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                        <span className="text-xs text-slate-400">根拠</span>
+                        {m.citations.map((c, j) => (
+                          <button
+                            key={j}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelected(i);
+                              setFocusCite(j);
+                              setTimeout(() => document.getElementById(`cite-${j}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+                            }}
+                            className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 hover:bg-indigo-100"
+                          >
+                            [{j + 1}] {c.title.split("（")[0]} · p.{c.page}
+                          </button>
+                        ))}
+                        {m.timing && (
+                          <span className="ml-auto text-xs text-slate-400">
+                            検索 {m.timing.retrieve}s · 生成 {m.timing.generate}s
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ),
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+
+          {/* ---------- 输入框 ---------- */}
+          <div className="border-t border-slate-200 bg-white px-6 py-3">
+            <div className="mx-auto flex max-w-3xl items-end gap-2">
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  // 日语输入法正在变换（isComposing）时按 Enter 是确定候选词，不能发送
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    send(input);
+                  }
+                }}
+                rows={2}
+                placeholder="質問を入力（Enter で送信、Shift+Enter で改行）"
+                className="flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-400 focus:outline-none"
+              />
+              {busy ? (
+                <button onClick={() => abortRef.current?.abort()} className="rounded-xl bg-slate-200 px-4 py-2 text-sm">
+                  停止
+                </button>
+              ) : (
+                <button
+                  onClick={() => send(input)}
+                  disabled={!input.trim()}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-sm text-white disabled:opacity-40"
+                >
+                  送信
+                </button>
+              )}
+            </div>
+          </div>
+        </main>
+
+        {/* ---------- 右：根拠条文 ---------- */}
+        <aside className="hidden w-[380px] shrink-0 overflow-y-auto border-l border-slate-200 bg-white px-5 py-5 lg:block">
+          <h2 className="text-sm font-semibold text-slate-600">根拠条文</h2>
+          {!panel?.citations && <p className="mt-3 text-sm text-slate-400">質問すると、検索された条文がここに表示されます。</p>}
+          <div className="mt-3 flex flex-col gap-3">
+            {panel?.citations?.map((c, j) => (
+              <div
+                key={j}
+                id={`cite-${j}`}
+                className={`rounded-lg border p-3 text-sm ${focusCite === j ? "border-indigo-400 bg-indigo-50" : "border-slate-200"}`}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium">
+                    [{j + 1}] {c.title}
+                  </span>
+                  <span className="shrink-0 text-xs text-slate-400">p.{c.page}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
+                  <span className="truncate">{c.source}</span>
+                  <span className="ml-auto">関連度 {c.score.toFixed(2)}</span>
+                </div>
+                <p className="mt-2 leading-relaxed whitespace-pre-wrap text-slate-600">{c.text}…</p>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

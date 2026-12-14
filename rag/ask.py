@@ -30,19 +30,21 @@ def build_prompt(question: str, hits: list[dict]) -> str:
     return f"【资料】\n{ctx}\n\n【问题】\n{question} /no_think"
 
 
+def _no_think() -> dict:
+    """关闭 Qwen3 的思考模式：Ollama 和 vLLM 的写法不一样"""
+    if "11434" in config.LLM_BASE_URL:      # Ollama
+        return {"reasoning_effort": "none"}
+    return {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}  # vLLM
+
+
 def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None) -> tuple[str, str]:
     """调用 LLM，返回 (正文, finish_reason)。评测里的「LLM 裁判」也复用这个函数。"""
-    # 关闭 Qwen3 的思考模式：Ollama 和 vLLM 的写法不一样
-    if "11434" in config.LLM_BASE_URL:      # Ollama
-        no_think = {"reasoning_effort": "none"}
-    else:                                   # vLLM
-        no_think = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
     r = _llm.chat.completions.create(
         model=model or config.LLM_MODEL,
         messages=messages,
         temperature=0.1,
         max_tokens=max_tokens,  # 留足余量：万一思考没关掉，思考内容也会占用 token
-        **no_think,
+        **_no_think(),
     )
     choice = r.choices[0]
     text = choice.message.content or ""
@@ -53,19 +55,46 @@ def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None)
     return text.strip(), choice.finish_reason
 
 
+def chat_stream(messages: list[dict], max_tokens: int = 2048):
+    """流式调用 LLM：模型每生成一小段就 yield 一段，网页上就能一个字一个字地显示。
+    万一出现了思考过程（</think>），yield ("reset", 之后的正文)，让调用方把前面显示的内容清掉。"""
+    stream = _llm.chat.completions.create(model=config.LLM_MODEL, messages=messages, temperature=0.1,
+                                          max_tokens=max_tokens, stream=True, **_no_think())
+    full = ""
+    for ev in stream:
+        if not ev.choices:
+            continue
+        delta = ev.choices[0].delta.content or ""
+        if not delta:
+            continue
+        full += delta
+        if "</think>" in full and "</think>" not in full[: -len(delta)]:
+            yield ("reset", full.split("</think>")[-1].lstrip())
+        else:
+            yield ("token", delta)
+
+
+def retrieve(question: str, chunks, vectors, k: int = config.TOP_K, source: str | None = None,
+             rerank_n: int = 0) -> list[dict]:
+    """检索：rerank_n > 0 时先向量检索 rerank_n 块，再用 reranker 选出最好的 k 块；0 = 不用 reranker。"""
+    if rerank_n:
+        return rr.rerank(question, store.search(question, chunks, vectors, rerank_n, source=source), k)
+    return store.search(question, chunks, vectors, k, source=source)
+
+
+def messages_for(question: str, hits: list[dict]) -> list[dict]:
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": build_prompt(question, hits)}]
+
+
 def answer(question: str, chunks=None, vectors=None, k: int = config.TOP_K, source: str | None = None,
            rerank_n: int = 0) -> dict:
-    """rerank_n > 0：先向量检索 rerank_n 块，再用 reranker 选出最好的 k 块；0 = 不用 reranker。"""
+    """检索 + 生成，一次性返回完整回答（评测、/ask 接口用）。"""
     if chunks is None:
         chunks, vectors = store.load()
     t0 = time.time()
-    if rerank_n:
-        hits = rr.rerank(question, store.search(question, chunks, vectors, rerank_n, source=source), k)
-    else:
-        hits = store.search(question, chunks, vectors, k, source=source)
+    hits = retrieve(question, chunks, vectors, k, source, rerank_n)
     t1 = time.time()
-    text, finish = chat([{"role": "system", "content": SYSTEM},
-                         {"role": "user", "content": build_prompt(question, hits)}])
+    text, finish = chat(messages_for(question, hits))
     if not text:  # 回答为空时给出诊断信息，方便排查
         text = f"[空回答] finish_reason={finish}"
     return {"question": question, "answer": text, "hits": hits,

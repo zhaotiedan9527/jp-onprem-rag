@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "PingFang SC",
+    system-ui, sans-serif;
+}
+
+body {
+  @apply bg-slate-50 text-slate-800;
+}

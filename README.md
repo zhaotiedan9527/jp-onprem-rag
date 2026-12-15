@@ -79,6 +79,7 @@ uv run python -m eval.run_eval --limit 5                        # 先试 5 题
 uv run python -m eval.run_eval --type table                     # 只跑一类：lookup/table/multi/none/ja
 uv run python -m rag.ingest data/raw/*.pdf                      # 中文手册 + 日语モデル就業規則 一起建索引
 uv run python -m eval.run_eval eval/golden_ja.jsonl             # 日语评测（50 题，多了 blank/comment/zh 三类）
+uv run python -m eval.run_agent_eval --prefetch matrix          # Agent 评测（21 题 × 预取 all/rules/none：工具、依据性、语言、正答率）
 ```
 换成 GPU 上的 vLLM 时，只需修改 `.env` 中的地址和模型名。
 

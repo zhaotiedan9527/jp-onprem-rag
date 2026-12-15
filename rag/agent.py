@@ -93,7 +93,7 @@ def _answer_lang_note(question: str) -> str:
 def run(question: str, employee_no: str, chunks, vectors, source: str | None = None,
         prefetch: str | None = None) -> Iterator[tuple[str, object]]:
     """一边执行一边 yield 事件，给 API 做流式输出：
-    ("tool", {...}) 调用了哪个工具 / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
+    ("tool", {...}) 调用了哪个工具（pre=True 是服务器预取的，False 是模型自己调用的） / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
     me = hr.get_profile(employee_no)
     messages = [{"role": "system", "content": SYSTEM.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
                 {"role": "user", "content": question}]
@@ -122,7 +122,7 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
         except Exception as e:
             result = f"エラー：{e}"
         print(f"[agent] {employee_no} pre {n}({a}) → {result[:80]!r}")
-        yield ("tool", {"name": n, "label": TOOL_LABELS.get(n, n), "args": a})
+        yield ("tool", {"name": n, "label": TOOL_LABELS.get(n, n), "args": a, "pre": True})
         messages.append({"role": "tool", "tool_call_id": f"pre_{i}", "content": result})
     # 放在最后（离生成最近），小模型才会遵守
     messages.append({"role": "user", "content": _answer_lang_note(question)})
@@ -169,5 +169,5 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
             except Exception as e:  # 工具出错也告诉模型，让它向用户说明
                 result = f"エラー：{e}"
             print(f"[agent] {employee_no} step{step} {c['name']}({args}) → {result[:80]!r}")  # 方便在后端终端里排查
-            yield ("tool", {"name": c["name"], "label": TOOL_LABELS.get(c["name"], c["name"]), "args": args})
+            yield ("tool", {"name": c["name"], "label": TOOL_LABELS.get(c["name"], c["name"]), "args": args, "pre": False})
             messages.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}", "content": result})

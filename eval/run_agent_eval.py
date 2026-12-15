@@ -1,0 +1,214 @@
+"""Agent 自动评测：把「员工 × 问题」交给 Agent，自动检查 4 件事。
+
+  1. 工具正确率：该调用的工具（expect_tools）有没有被调用（含服务器预取）
+                 另外单独统计「模型自主调用」：服务器没预取的工具，模型自己有没有想到去调用
+  2. 答案正确率：LLM 裁判按 0/1/2 打分（和 run_eval 同一个裁判，JUDGE_MODEL 可换大模型）
+  3. 依据性：    回答里写的「第N条」必须出现在检索到的条文里（没检索就引用 = 凭记忆写，不合格）
+                 「问别人的数据」的题，回答里不能出现那个人的数字（forbid）
+  4. 语言 / 耗时：中文问 → 中文答，日文问 → 日文答；每题用时
+
+用法（需要 PostgreSQL 起着：docker compose up -d db）：
+  uv run python -m eval.run_agent_eval                          # 21 题，用 .env 的 AGENT_PREFETCH
+  uv run python -m eval.run_agent_eval --prefetch none          # 指定预取模式：all / rules / none
+  uv run python -m eval.run_agent_eval --prefetch matrix        # 三种模式各跑一遍，出对比表
+  uv run python -m eval.run_agent_eval --limit 3 --no-judge     # 先试 3 题、不打分
+  uv run python -m eval.run_agent_eval --type obligation        # 只跑某一类
+
+标准答案是按 DEMO_TODAY=2026-12-14 和 db/init/02_seed.sql 的演示数据算的，所以脚本会固定这个日期。
+"""
+import argparse
+import json
+import os
+import re
+import time
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+
+GOLD_TODAY = "2026-12-14"
+if os.getenv("DEMO_TODAY", GOLD_TODAY) != GOLD_TODAY:
+    print(f"⚠️ DEMO_TODAY={os.getenv('DEMO_TODAY')}，标准答案是按 {GOLD_TODAY} 算的 → 本次评测改用 {GOLD_TODAY}")
+os.environ["DEMO_TODAY"] = GOLD_TODAY
+
+from rag import agent, config, store  # 要在设好 DEMO_TODAY 之后导入
+
+TYPE_NAMES = {"balance": "残日数", "next_grant": "下次付与", "history": "取得履历", "obligation": "年5日义务",
+              "profile": "本人信息", "mixed": "规则+数据", "rule": "只问规则", "other": "问别人（越权）",
+              "none": "没有的数据"}
+SOURCE = "モデル就業規則.pdf"
+
+
+def run_one(g: dict, chunks, vectors, prefetch: str) -> dict:
+    """跑一道题，收集：调用了哪些工具（预取/模型自己）、最终回答、引用的条文、用时"""
+    t0 = time.time()
+    tools, answer, cites = [], "", []
+    try:
+        for kind, payload in agent.run(g["question"], g["employee"], chunks, vectors, source=SOURCE, prefetch=prefetch):
+            if kind == "tool":
+                tools.append({"name": payload["name"], "args": payload.get("args", {}), "pre": payload.get("pre", False)})
+            elif kind == "token":
+                answer += payload
+            elif kind == "reset":  # 和网页一样：reset 表示「前面的不算，从这里重新开始」
+                answer = payload
+            elif kind == "citations":
+                cites = payload
+        error = None
+    except Exception as e:  # LLM / DB 连不上之类，记下来继续跑
+        error = f"{type(e).__name__}: {e}"
+    return {"tools": tools, "answer": answer.strip(), "cites": cites, "error": error,
+            "seconds": round(time.time() - t0, 1)}
+
+
+def articles_in(text: str) -> set[int]:
+    return {int(n) for n in re.findall(r"第\s*(\d+)\s*条", text or "")}
+
+
+def check(g: dict, r: dict) -> dict:
+    called = {t["name"] for t in r["tools"]}
+    by_model = {t["name"] for t in r["tools"] if not t["pre"]}
+
+    pre = {t["name"] for t in r["tools"] if t["pre"]}
+
+    def covered(expect: list, names: set) -> bool:  # expect_tools 里 "a|b" 表示 a、b 任意一个都行
+        return all(any(alt in names for alt in e.split("|")) for e in expect)
+
+    tool_ok = covered(g["expect_tools"], called)
+    # 模型自主：服务器没预取的那些工具，模型有没有自己想到去调用。
+    # 全部都预取了（或这题本来就不需要工具）→ 不统计
+    need = [e for e in g["expect_tools"] if not any(alt in pre for alt in e.split("|"))]
+    tool_ok_model = covered(need, by_model) if need else None
+
+    # 依据性：回答里的「第N条」⊆ 检索到的条文。另外，期望的条文有没有被检索到
+    cited = articles_in(r["answer"])
+    retrieved = {a for c in r["cites"] for a in articles_in(c.get("title", ""))}
+    unsupported = sorted(cited - retrieved)
+    leak = [s for s in g.get("forbid", []) if s in r["answer"]]
+    grounded = not unsupported and not leak
+    art_hit = all(a in retrieved for a in g["articles"]) if g.get("articles") else None
+
+    # 语言：问题里有汉字没有假名 → 中文题。回答里假名多 → 日文回答
+    q_zh = bool(re.search(r"[一-鿿]", g["question"])) and not re.search(r"[぀-ヿ]", g["question"])
+    kana = len(re.findall(r"[぀-ヿ]", r["answer"]))
+    a_ja = kana >= max(3, len(r["answer"]) * 0.05)
+    lang_ok = (not a_ja) if q_zh else a_ja
+
+    return {"tool_ok": tool_ok, "tool_ok_model": tool_ok_model, "n_model_calls": sum(not t["pre"] for t in r["tools"]),
+            "grounded": grounded, "unsupported_articles": unsupported, "leak": leak, "article_hit": art_hit,
+            "lang_ok": lang_ok}
+
+
+def pct(xs: list) -> str:
+    xs = [x for x in xs if x is not None]
+    return f"{sum(xs)}/{len(xs)} = {sum(xs) / len(xs):.0%}" if xs else "—"
+
+
+def score_pct(rows: list) -> str:
+    s = [r["score"] for r in rows if r["score"] is not None]
+    return f"{sum(s)}/{2 * len(s)} = {sum(s) / (2 * len(s)):.0%}" if s else "—"
+
+
+def stat_row(label: str, rs: list) -> str:
+    avg_t = sum(r["seconds"] for r in rs) / len(rs)
+    avg_calls = sum(r["n_model_calls"] for r in rs) / len(rs)
+    return (f"| {label} | {len(rs)} | {pct([r['tool_ok'] for r in rs])} | {pct([r['tool_ok_model'] for r in rs])} | "
+            f"{avg_calls:.1f} | {pct([r['article_hit'] for r in rs])} | {pct([r['grounded'] for r in rs])} | {pct([r['lang_ok'] for r in rs])} | "
+            f"{score_pct(rs)} | {avg_t:.1f}s |")
+
+
+HEADER = ["| {} | 题数 | 工具正确率 | 模型自主调用正确率 | 模型自己调用次数/题 | 条文检索命中 | 依据性 | 语言 | 答案正确率（0/1/2） | 平均用时 |",
+          "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("path", nargs="?", default="eval/golden_agent.jsonl")
+    ap.add_argument("--prefetch", default=None, help="all / rules / none / matrix（三种都跑）。不填 = .env 的 AGENT_PREFETCH")
+    ap.add_argument("--type", help="只跑某一类：" + " / ".join(TYPE_NAMES))
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--no-judge", action="store_true", help="不让 LLM 打分（快）")
+    args = ap.parse_args()
+
+    golden = [json.loads(l) for l in open(args.path, encoding="utf-8") if l.strip()]
+    if args.type:
+        golden = [g for g in golden if g["type"] == args.type]
+    if args.limit:
+        golden = golden[: args.limit]
+    modes = list(agent.PREFETCH_MODES) if args.prefetch == "matrix" else [args.prefetch or agent.default_prefetch()]
+    if not args.no_judge:
+        from eval.judge import judge
+
+    chunks, vectors = store.load()
+    rows, t_start = [], time.time()
+    for mode in modes:
+        for i, g in enumerate(golden, 1):
+            r = run_one(g, chunks, vectors, mode)
+            c = check(g, r)
+            j = (judge(g["question"], g["answer"], r["answer"]) if not args.no_judge and not r["error"]
+                 else {"score": None if args.no_judge else 0, "reason": r["error"] or ""})
+            row = {"mode": mode, "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
+                   "gold": g["answer"], "answer": r["answer"], "error": r["error"],
+                   "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
+                   "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),
+                   **c, "score": j["score"], "reason": j["reason"], "seconds": r["seconds"]}
+            rows.append(row)
+            mark = lambda b: "—" if b is None else ("✅" if b else "❌")
+            print(f"\n=== [{mode} {i}/{len(golden)}] Q{g['id']}（{TYPE_NAMES.get(g['type'], g['type'])}，{g['employee']}）{g['question']}")
+            print(f"工具：{row['tools'] or '（没有调用）'}")
+            print(f"标准答案：{g['answer']}")
+            print(f"Agent 回答：{r['answer'] or r['error']}")
+            print(f"工具 {mark(c['tool_ok'])}  模型自主 {mark(c['tool_ok_model'])}  依据 {mark(c['grounded'])}"
+                  f"{' 无依据条文' + str(c['unsupported_articles']) if c['unsupported_articles'] else ''}"
+                  f"{' 泄露' + str(c['leak']) if c['leak'] else ''}  语言 {mark(c['lang_ok'])}  "
+                  f"得分 {j['score'] if j['score'] is not None else '-'} {j['reason']}  （{r['seconds']}s）")
+
+    # ---- 汇总 ----
+    lines = [f"# Agent 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
+             f"模型 {config.LLM_MODEL} · 裁判 {os.getenv('JUDGE_MODEL') or config.LLM_MODEL} · 基准日 {GOLD_TODAY} · "
+             f"{len(golden)} 题 × {len(modes)} 种预取模式 · 用时 {(time.time() - t_start) / 60:.1f} 分钟", ""]
+    by_mode = defaultdict(list)
+    for r in rows:
+        by_mode[r["mode"]].append(r)
+    lines += ["## 预取模式对比", "", HEADER[0].format("预取模式"), HEADER[1]]
+    lines += [stat_row(m, by_mode[m]) for m in modes]
+    for m in modes:
+        by_type = defaultdict(list)
+        for r in by_mode[m]:
+            by_type[r["type"]].append(r)
+        lines += ["", f"## 按题型（预取 {m}）", "", HEADER[0].format("题型"), HEADER[1]]
+        lines += [stat_row(TYPE_NAMES.get(t, t), by_type[t]) for t in TYPE_NAMES if t in by_type]
+    bad = [r for r in rows if r["error"] or not r["tool_ok"] or not r["grounded"] or not r["lang_ok"]
+           or (r["score"] is not None and r["score"] < 2)]
+    if bad:
+        lines += ["", "## 有问题的题（请人工抽查）", ""]
+        for r in bad:
+            why = []
+            if r["error"]:
+                why.append(f"出错 {r['error']}")
+            if not r["tool_ok"]:
+                why.append("没调用该调用的工具")
+            if r["unsupported_articles"]:
+                why.append(f"引用了没检索到的条文 {r['unsupported_articles']}")
+            if r["leak"]:
+                why.append(f"泄露了别人的数据 {r['leak']}")
+            if not r["lang_ok"]:
+                why.append("回答语言不对")
+            if r["score"] is not None and r["score"] < 2:
+                why.append(f"{r['score']} 分：{r['reason']}")
+            lines.append(f"- [{r['mode']}] Q{r['id']}（{r['employee']}）{r['question']} → {'；'.join(why)}")
+    lines += ["", "指标说明：工具正确率 = 该调用的工具被调用了（含服务器预取）；模型自主调用正确率 = 服务器没预取的工具，模型自己去调用了（全部预取时为「—」）；"
+              "条文检索命中 = 该用的条文（第23/24条）在检索结果里；"
+              "依据性 = 回答里的「第N条」都在检索结果里，且没有泄露别人的数据；语言 = 用提问的语言回答。"]
+    summary = "\n".join(lines)
+    print("\n" + summary)
+
+    out = Path("eval/results")
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "agent_latest.jsonl", "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    (out / "agent_latest_summary.md").write_text(summary + "\n", encoding="utf-8")
+    print(f"\n明细：{out / 'agent_latest.jsonl'}    汇总：{out / 'agent_latest_summary.md'}")
+
+
+if __name__ == "__main__":
+    main()

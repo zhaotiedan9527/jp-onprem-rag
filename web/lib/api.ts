@@ -1,4 +1,7 @@
 // 和 FastAPI 后端通信。地址可以用环境变量 NEXT_PUBLIC_API_URL 改（默认本机 8080）
+// Agent 的预取模式（见 docs/notes/agent_model_comparison.md）
+export type Prefetch = "all" | "rules" | "none";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 export type Citation = { source: string; page: number; title: string; score: number; text: string };
@@ -34,7 +37,7 @@ type Handlers = {
  * 浏览器自带的 EventSource 只支持 GET，所以这里用 fetch + 读取流 自己解析。
  */
 export async function askStream(
-  body: { question: string; source?: string; k?: number; rerank?: number; employee_no?: string },
+  body: { question: string; source?: string; k?: number; rerank?: number; employee_no?: string; prefetch?: Prefetch },
   h: Handlers,
   signal?: AbortSignal,
 ) {

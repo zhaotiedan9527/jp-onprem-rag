@@ -7,6 +7,7 @@ import {
   fetchSources,
   fetchUsers,
   type Citation,
+  type Prefetch,
   type Source,
   type Timing,
   type ToolCall,
@@ -53,6 +54,7 @@ export default function Home() {
   const [source, setSource] = useState("");
   const [useRerank, setUseRerank] = useState(false);
   const [rerankOk, setRerankOk] = useState(false);
+  const [prefetch, setPrefetch] = useState<Prefetch>("all"); // Agent の事前取得モード（/health のサーバー既定値で初期化）
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState(""); // 登录用户的社员番号（演示用）。空 = 未登录，只做规则问答
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -78,7 +80,10 @@ export default function Home() {
       .catch(() => {}); // 数据库没启动时，只是不能选登录用户，规则问答照常可用
     fetch(`${API_URL}/health`)
       .then((r) => r.json())
-      .then((h) => setRerankOk(!!h.reranker))
+      .then((h) => {
+        setRerankOk(!!h.reranker);
+        if (h.prefetch) setPrefetch(h.prefetch);
+      })
       .catch(() => {});
   }, []);
 
@@ -102,7 +107,7 @@ export default function Home() {
     abortRef.current = ctrl;
     try {
       await askStream(
-        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0, employee_no: me || undefined },
+        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0, employee_no: me || undefined, prefetch: me ? prefetch : undefined },
         {
           onTool: (t) => patchLast((m) => ({ ...m, tools: [...(m.tools ?? []), t] })),
           onCitations: (c) => patchLast((m) => ({ ...m, citations: c })),
@@ -162,6 +167,22 @@ export default function Home() {
                   {s.source.replace(/\.pdf$/, "")}（{s.chunks}）
                 </option>
               ))}
+            </select>
+          </label>
+          <label
+            className={`flex items-center gap-2 ${me ? "" : "opacity-40"}`}
+            title="Agent の事前取得：全部＝本人データと条文をサーバーが先に取得（小型モデル向け）／条文のみ＝条文検索だけ必須、本人データはモデルが判断（大型モデル推奨）／なし＝すべてモデルに任せる（比較実験用）"
+          >
+            <span className="text-slate-500">事前取得</span>
+            <select
+              value={prefetch}
+              onChange={(e) => setPrefetch(e.target.value as Prefetch)}
+              disabled={!me}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-60"
+            >
+              <option value="all">全部</option>
+              <option value="rules">条文のみ</option>
+              <option value="none">なし</option>
             </select>
           </label>
           <label className={`flex items-center gap-1.5 ${rerankOk ? "" : "opacity-40"}`} title={rerankOk ? "" : "reranker 未設定"}>

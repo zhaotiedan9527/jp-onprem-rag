@@ -73,6 +73,15 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
     return f"未知のツール：{name}"
 
 
+PREFETCH_MODES = ("all", "rules", "none")
+
+
+def default_prefetch() -> str:
+    v = os.getenv("AGENT_PREFETCH", "all")
+    v = {"1": "all", "0": "none"}.get(v, v)
+    return v if v in PREFETCH_MODES else "all"
+
+
 def _answer_lang_note(question: str) -> str:
     """回答语言也由代码判断：4B 模型常常无视「用提问的语言回答」。
     有汉字但没有平假名/片假名 → 当作中文提问。"""
@@ -81,7 +90,8 @@ def _answer_lang_note(question: str) -> str:
     return "回答は日本語で書くこと。"
 
 
-def run(question: str, employee_no: str, chunks, vectors, source: str | None = None) -> Iterator[tuple[str, object]]:
+def run(question: str, employee_no: str, chunks, vectors, source: str | None = None,
+        prefetch: str | None = None) -> Iterator[tuple[str, object]]:
     """一边执行一边 yield 事件，给 API 做流式输出：
     ("tool", {...}) 调用了哪个工具 / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
     me = hr.get_profile(employee_no)
@@ -97,7 +107,7 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     #   rules：只强制检索条文，本人数据交给模型自己去查 → 大模型（32B）推荐。
     #          保证回答里引用的条文一定来自检索（32B 不预取时会凭记忆写「第23条」）
     #   none（=0）：全部交给模型（对比实验用）
-    mode = {"1": "all", "0": "none"}.get(os.getenv("AGENT_PREFETCH", "all"), os.getenv("AGENT_PREFETCH", "all"))
+    mode = prefetch or default_prefetch()  # 请求里指定了（网页上切换）就用请求的，否则用 .env 的 AGENT_PREFETCH
     pre = [("search_rules", {"query": question})] if mode in ("all", "rules") else []
     if mode == "all":
         pre = [("get_my_profile", {}), ("get_my_leave_balance", {}),

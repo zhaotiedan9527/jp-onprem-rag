@@ -10,6 +10,7 @@ import os
 import time
 from collections import Counter
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -67,7 +68,7 @@ class AskResponse(BaseModel):
 @app.get("/health", summary="健康检查")
 def health():
     return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": config.LLM_MODEL,
-            "reranker": rerank.available()}
+            "reranker": rerank.available(), "prefetch": agent.default_prefetch()}
 
 
 @app.get("/sources", summary="可检索的文档列表")
@@ -134,6 +135,8 @@ class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=1000, examples=["私の年休はあと何日残っていますか？"])
     employee_no: str = Field(..., description="登录用户的社员番号（演示用；正式系统由登录认证决定）", examples=["E1001"])
     source: str | None = Field("モデル就業規則.pdf", description="查规则时用哪份文档")
+    prefetch: Literal["all", "rules", "none"] | None = Field(
+        None, description="预取模式：all=本人数据+条文都先查好（小模型）/ rules=只强制检索条文（大模型推荐）/ none=全交给模型。不填=服务器默认（AGENT_PREFETCH）")
 
 
 @app.get("/users", summary="演示用：可选的登录用户（虚构员工）")
@@ -153,7 +156,7 @@ def chat_stream_api(req: ChatRequest):
     def gen():
         t0 = time.time()
         try:
-            for kind, data in agent.run(req.question, req.employee_no, INDEX["chunks"], INDEX["vectors"], req.source):
+            for kind, data in agent.run(req.question, req.employee_no, INDEX["chunks"], INDEX["vectors"], req.source, req.prefetch):
                 if kind == "citations":
                     data = [_citation(h).model_dump() for h in data]
                 yield _sse(kind, data)

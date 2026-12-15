@@ -13,3 +13,9 @@ LLM_MODEL = os.getenv("LLM_MODEL", "qwen3:4b")
 EMB_MODEL = os.getenv("EMB_MODEL", "bge-m3")
 INDEX_DIR = os.getenv("INDEX_DIR", "data/index")
 TOP_K = int(os.getenv("TOP_K", "3"))
+
+# 在 Docker 容器里运行时（docker compose 会设 IN_DOCKER=1）：容器里的 localhost 是容器自己，
+# 访问 Mac 上的 Ollama 要用 host.docker.internal。这样同一份 .env 本机和容器里都能用。
+if os.getenv("IN_DOCKER") == "1":
+    LLM_BASE_URL, EMB_BASE_URL = (u.replace("localhost", "host.docker.internal").replace("127.0.0.1", "host.docker.internal")
+                                  for u in (LLM_BASE_URL, EMB_BASE_URL))

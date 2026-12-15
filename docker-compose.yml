@@ -1,6 +1,11 @@
-# 开发用 PostgreSQL（带 pgvector 插件，以后向量也可以放进来）
-# 启动：docker compose up -d db      停止：docker compose stop db
-# 第一次启动时会自动执行 db/init/ 里的 SQL（建表 + 示例数据）。想重新初始化：docker compose down -v
+# 一条命令启动整套系统：数据库 + API + Web
+#   docker compose up -d --build        → 浏览器打开 http://localhost:3000
+#   只启动数据库（本机开发用）：docker compose up -d db
+#   停止：docker compose stop           重新初始化数据库：docker compose down -v
+# 大模型不在这里：用 .env 里的地址（Mac 上的 Ollama，或 RunPod 上的 vLLM）。
+# 第一次（或换了 Embedding 服务后）要建索引：
+#   docker compose run --rm api sh -c "python -m rag.ingest data/raw/*.pdf"
+#   docker compose restart api        ← API 启动时才读索引，建完要重启
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -19,6 +24,42 @@ services:
       test: ["CMD-SHELL", "pg_isready -U hr_admin -d hr"]
       interval: 5s
       retries: 10
+
+  api:
+    build: .
+    container_name: jp-rag-api
+    env_file:
+      - path: .env          # LLM / Embedding 的地址、模型名、API Key
+        required: false
+    environment:
+      IN_DOCKER: "1"        # 让 .env 里的 localhost 自动换成 host.docker.internal（访问 Mac 上的 Ollama）
+      DATABASE_URL: postgresql://rag_reader:${DB_READER_PASSWORD:-dev_reader_pw}@db:5432/hr   # 容器之间用服务名 db 访问
+      DEMO_TODAY: ${DEMO_TODAY:-2026-12-14}
+      AGENT_PREFETCH: ${AGENT_PREFETCH:-all}   # all（小模型）/ rules（大模型推荐）/ none（对比实验）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Linux 上也能用 host.docker.internal
+    volumes:
+      - ./data:/app/data    # PDF 原件和索引放在本机，容器里读写同一份
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      retries: 6
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8080   # 浏览器访问 API 的地址
+    container_name: jp-rag-web
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
 
 volumes:
   db-data:

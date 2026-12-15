@@ -92,10 +92,16 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     # 事前取得：本人データと関連条文は、モデルに任せず先にサーバー側で必ず取得しておく。
     # 小さいモデル（4B）は「ツールを呼ばずに答えを作る」ことがあり、Ollama は tool_choice=required も無視するため。
     # 取得結果は「モデルが呼んだツール」と同じ形で会話に入れるので、モデルはそのまま使える。追加の検索はモデルが自分で呼べる。
-    pre = [("get_my_profile", {}), ("get_my_leave_balance", {}),
-           ("get_my_leave_history", {"year": hr.today().year}), ("search_rules", {"query": question})]
-    if os.getenv("AGENT_PREFETCH", "1") == "0":  # 对比实验用：关掉预取，完全让模型自己决定调用哪些工具
-        pre = []
+    # AGENT_PREFETCH 三档：
+    #   all（默认，=1）：本人数据 + 条文都预取 → 小模型（4B）用
+    #   rules：只强制检索条文，本人数据交给模型自己去查 → 大模型（32B）推荐。
+    #          保证回答里引用的条文一定来自检索（32B 不预取时会凭记忆写「第23条」）
+    #   none（=0）：全部交给模型（对比实验用）
+    mode = {"1": "all", "0": "none"}.get(os.getenv("AGENT_PREFETCH", "all"), os.getenv("AGENT_PREFETCH", "all"))
+    pre = [("search_rules", {"query": question})] if mode in ("all", "rules") else []
+    if mode == "all":
+        pre = [("get_my_profile", {}), ("get_my_leave_balance", {}),
+               ("get_my_leave_history", {"year": hr.today().year})] + pre
     if pre:
         messages.append({"role": "assistant", "content": None, "tool_calls": [
             {"id": f"pre_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}

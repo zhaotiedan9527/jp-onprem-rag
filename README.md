@@ -35,12 +35,35 @@ GPU 部署流程和截图：[docs/runbook_gpu.md](docs/runbook_gpu.md)
 模型服务：Mac 上用 Ollama（qwen3:4b + bge-m3）开发 ／ RunPod RTX A6000 上用 vLLM（Qwen3-32B-AWQ + bge-m3 + bge-reranker-v2-m3）
 ```
 
+## 一条命令启动（Docker）
+
+需要：Docker Desktop，以及大模型服务（Mac 上的 Ollama，或 RunPod 上的 vLLM，地址写在 `.env`）。
+
+```bash
+cp .env.example .env                       # 默认连接 Mac 上的 Ollama（容器里会自动换成 host.docker.internal）
+docker compose up -d --build               # 数据库 + API + Web 一起启动（第一次构建约 3〜5 分钟）
+docker compose run --rm api sh -c "python -m rag.ingest data/raw/*.pdf"   # 第一次：建索引（PDF 放在 data/raw/）
+docker compose restart api
+open http://localhost:3000                 # 右上角「ログイン」选员工 → 提问
+```
+
+| 服务 | 地址 | 内容 |
+| --- | --- | --- |
+| web | http://localhost:3000 | Next.js 聊天界面 |
+| api | http://localhost:8080/docs | FastAPI（Swagger） |
+| db | localhost:5433 | PostgreSQL 17（人事数据，AI 用只读账号） |
+
+- 大模型换成 32B：`.env` 改成 RunPod 的地址（见 `.env.example` 的 B 段）→ 重建索引 → `docker compose restart api`
+- Agent 预取模式：`AGENT_PREFETCH=rules docker compose up -d`（`all` / `rules` / `none`，见 [模型对比](docs/notes/agent_model_comparison.md)）
+- 停止：`docker compose stop`　数据库恢复初始数据：`docker compose down -v`
+
 ## 目录
 - `deploy/gpu/start_vllm.sh`：GPU Pod 上一键启动 LLM（:8000）+ Embedding（:8001）+ Reranker
 - `rag/`：自写 RAG 管线（解析 → 按条切分 → 向量化 → 检索 → 生成），`hr.py` 人事数据，`agent.py` Agent
 - `api/`：FastAPI 接口
 - `web/`：Next.js 前端
 - `db/init/`：PostgreSQL 建表和虚构员工数据
+- `Dockerfile`、`web/Dockerfile`、`docker-compose.yml`：容器化（db + api + web）
 - `eval/`：评测集与评测脚本
 - `docs/notes/`：学习记录，`docs/images/`：截图
 

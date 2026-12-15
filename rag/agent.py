@@ -9,6 +9,7 @@
 安全：工具没有「员工 ID」参数。查谁的数据由服务器根据登录用户（employee_no）决定，模型无法越权。
 """
 import json
+import os
 import re
 from collections.abc import Iterator
 
@@ -93,9 +94,12 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     # 取得結果は「モデルが呼んだツール」と同じ形で会話に入れるので、モデルはそのまま使える。追加の検索はモデルが自分で呼べる。
     pre = [("get_my_profile", {}), ("get_my_leave_balance", {}),
            ("get_my_leave_history", {"year": hr.today().year}), ("search_rules", {"query": question})]
-    messages.append({"role": "assistant", "content": None, "tool_calls": [
-        {"id": f"pre_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}
-        for i, (n, a) in enumerate(pre)]})
+    if os.getenv("AGENT_PREFETCH", "1") == "0":  # 对比实验用：关掉预取，完全让模型自己决定调用哪些工具
+        pre = []
+    if pre:
+        messages.append({"role": "assistant", "content": None, "tool_calls": [
+            {"id": f"pre_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}
+            for i, (n, a) in enumerate(pre)]})
     for i, (n, a) in enumerate(pre):
         try:
             result = _run_tool(n, a, employee_no, source, chunks, vectors, cites)

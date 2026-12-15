@@ -2,11 +2,45 @@
 
 面向日本企业、可本地部署的日语文档问答系统（vLLM + Qwen3 + bge-m3）。作品集项目，按 6 周计划逐步搭建。
 
+员工在网页上用日语或中文提问，系统从就業規則里找依据回答；登录后还能查询本人的年休余额等人事数据（AI Agent + PostgreSQL）。
+
+![Agent 回答示例](docs/images/agent_after_fix_ja.png)
+
+## 成果一览
+
+| 阶段 | 内容 | 效果 | 记录 |
+| --- | --- | --- | --- |
+| Day 1–2 | Dify 基线 → 自写 RAG（按「第X条」切分、表格整体保留） | 6 题正答率 67% → 100% | [day1.md](docs/notes/day1.md) |
+| 第 3 周 | 53 题评测集 + LLM 自动打分；换上 RunPod GPU 上的 Qwen3-32B | 92% → 93%（裁判也更可靠） | [week3_eval.md](docs/notes/week3_eval.md) |
+| 第 3 周 | 真实日语文档 モデル就業規則（94 页）50 题；按文档过滤、按「項」切分、reranker | 78% → 93% → 94% / 95%（rerank） | [week3_ja_eval.md](docs/notes/week3_ja_eval.md) |
+| 第 4 周 | FastAPI + Web 界面 + PostgreSQL 人事库 + Tool Calling Agent | 4B 小模型也能正确回答本人年休问题 | [week4_api_web_agent.md](docs/notes/week4_api_web_agent.md) |
+
+| Web 界面（RAG 问答 + 根拠条文） | 只读账号防止 AI 改数据 |
+| --- | --- |
+| ![web](docs/images/web_chat_mac.png) | ![readonly](docs/images/db_readonly_denied.png) |
+
+GPU 部署流程和截图：[docs/runbook_gpu.md](docs/runbook_gpu.md)
+
+## 架构
+
+```
+浏览器（Next.js）──SSE──▶ FastAPI ─┬─ RAG：bge-m3 检索（按文档过滤）→ bge-reranker（可选）→ Qwen3 生成
+                                   └─ Agent：服务器预取本人数据 + 条文 → Qwen3 组织回答
+                                                 │
+                                                 ▼
+                                   PostgreSQL 17（Docker，只读账号）
+
+模型服务：Mac 上用 Ollama（qwen3:4b + bge-m3）开发 ／ RunPod RTX A6000 上用 vLLM（Qwen3-32B-AWQ + bge-m3 + bge-reranker-v2-m3）
+```
+
 ## 目录
-- `deploy/gpu/start_vllm.sh`：GPU Pod 上一键启动 LLM（:8000）+ Embedding（:8001）
-- `rag/`：自写 RAG 管线（解析 → 按条切分 → 向量化 → 检索 → 生成）
+- `deploy/gpu/start_vllm.sh`：GPU Pod 上一键启动 LLM（:8000）+ Embedding（:8001）+ Reranker
+- `rag/`：自写 RAG 管线（解析 → 按条切分 → 向量化 → 检索 → 生成），`hr.py` 人事数据，`agent.py` Agent
+- `api/`：FastAPI 接口
+- `web/`：Next.js 前端
+- `db/init/`：PostgreSQL 建表和虚构员工数据
 - `eval/`：评测集与评测脚本
-- `docs/notes/`：学习记录
+- `docs/notes/`：学习记录，`docs/images/`：截图
 
 ## 本地运行（Mac + Ollama）
 ```
@@ -47,5 +81,5 @@ cd web && npm run dev                       # 右上角「ログイン」选一�
 ```
 
 - `rag/hr.py`：数据访问层（只读账号；查谁由登录用户决定，模型无法指定员工 ID）
-- `rag/agent.py`：Tool Calling 循环。工具：`search_rules` / `get_my_profile` / `get_my_leave_balance` / `get_my_leave_history`
+- `rag/agent.py`：Tool Calling 循环。工具：`search_rules` / `get_my_profile` / `get_my_leave_balance` / `get_my_leave_history`。本人数据和相关条文由服务器先取好（小模型不可靠的环节交给代码，详见 [week4 笔记](docs/notes/week4_api_web_agent.md)）
 - `POST /chat/stream`：Agent 的流式接口（事件 `tool` 显示调用了哪个工具）

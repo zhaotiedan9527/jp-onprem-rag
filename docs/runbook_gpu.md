@@ -33,3 +33,17 @@
 | 401 Unauthorized | Mac `.env.gpu` 里的 VLLM_API_KEY 和 Pod 环境变量不一致 |
 | 向量接口 405 | bge-m3 还在启动，等一会儿 |
 | Start 时没有 GPU | 选 migrate（见 ①-1） |
+
+## 截图（首次创建 Pod 时的设置）
+
+| 模板覆盖：官方 PyTorch 镜像，开放 8888（Jupyter）/ 8000 / 8001 | 存储：Global volume `jp-rag` 挂到 `/models`，存模型缓存 |
+| --- | --- |
+| ![template overrides](images/runpod_template_overrides.png) | ![storage](images/runpod_storage_volume.png) |
+
+Pod 运行中（RTX A6000，约 $0.70/小时）：
+
+![pod running](images/runpod_pod_running.png)
+
+Stop 后再 Start 时 GPU 被别人租走的提示 → 选 Automatically migrate（见 ①-1）：
+
+![gpu unavailable](images/runpod_gpu_unavailable.png)

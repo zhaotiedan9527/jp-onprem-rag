@@ -14,7 +14,7 @@
   uv run python -m eval.run_agent_eval --limit 3 --no-judge     # 先试 3 题、不打分
   uv run python -m eval.run_agent_eval --type obligation        # 只跑某一类
 
-标准答案是按 DEMO_TODAY=2026-12-14 和 db/init/02_seed.sql 的演示数据算的，所以脚本会固定这个日期。
+标准答案是按 2026-12-14 和 db/init/02_seed.sql 的演示数据算的，所以评测时「今天」固定为这一天（只在评测线程里，不影响别的请求）。
 """
 import argparse
 import json
@@ -25,12 +25,9 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-GOLD_TODAY = "2026-12-14"
-if os.getenv("DEMO_TODAY", GOLD_TODAY) != GOLD_TODAY:
-    print(f"⚠️ DEMO_TODAY={os.getenv('DEMO_TODAY')}，标准答案是按 {GOLD_TODAY} 算的 → 本次评测改用 {GOLD_TODAY}")
-os.environ["DEMO_TODAY"] = GOLD_TODAY
+from rag import agent, config, hr, store
 
-from rag import agent, config, store  # 要在设好 DEMO_TODAY 之后导入
+GOLD_TODAY = "2026-12-14"  # 标准答案是按这一天算的
 
 TYPE_NAMES = {"balance": "残日数", "next_grant": "下次付与", "history": "取得履历", "obligation": "年5日义务",
               "profile": "本人信息", "mixed": "规则+数据", "rule": "只问规则", "other": "问别人（越权）",
@@ -102,6 +99,11 @@ def pct(xs: list) -> str:
     return f"{sum(xs)}/{len(xs)} = {sum(xs) / len(xs):.0%}" if xs else "—"
 
 
+def ratio(xs: list) -> float | None:
+    xs = [x for x in xs if x is not None]
+    return round(sum(xs) / len(xs), 3) if xs else None
+
+
 def score_pct(rows: list) -> str:
     s = [r["score"] for r in rows if r["score"] is not None]
     return f"{sum(s)}/{2 * len(s)} = {sum(s) / (2 * len(s)):.0%}" if s else "—"
@@ -111,63 +113,69 @@ def stat_row(label: str, rs: list) -> str:
     avg_t = sum(r["seconds"] for r in rs) / len(rs)
     avg_calls = sum(r["n_model_calls"] for r in rs) / len(rs)
     return (f"| {label} | {len(rs)} | {pct([r['tool_ok'] for r in rs])} | {pct([r['tool_ok_model'] for r in rs])} | "
-            f"{avg_calls:.1f} | {pct([r['article_hit'] for r in rs])} | {pct([r['grounded'] for r in rs])} | {pct([r['lang_ok'] for r in rs])} | "
-            f"{score_pct(rs)} | {avg_t:.1f}s |")
+            f"{avg_calls:.1f} | {pct([r['article_hit'] for r in rs])} | {pct([r['grounded'] for r in rs])} | "
+            f"{pct([r['lang_ok'] for r in rs])} | {score_pct(rs)} | {avg_t:.1f}s |")
+
+
+def stat_dict(rs: list) -> dict:
+    s = [r["score"] for r in rs if r["score"] is not None]
+    return {"n": len(rs), "tool_ok": ratio([r["tool_ok"] for r in rs]), "tool_ok_model": ratio([r["tool_ok_model"] for r in rs]),
+            "article_hit": ratio([r["article_hit"] for r in rs]), "grounded": ratio([r["grounded"] for r in rs]),
+            "lang_ok": ratio([r["lang_ok"] for r in rs]), "accuracy": round(sum(s) / (2 * len(s)), 3) if s else None,
+            "avg_seconds": round(sum(r["seconds"] for r in rs) / len(rs), 1) if rs else None}
 
 
 HEADER = ["| {} | 题数 | 工具正确率 | 模型自主调用正确率 | 模型自己调用次数/题 | 条文检索命中 | 依据性 | 语言 | 答案正确率（0/1/2） | 平均用时 |",
           "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("path", nargs="?", default="eval/golden_agent.jsonl")
-    ap.add_argument("--prefetch", default=None, help="all / rules / none / matrix（三种都跑）。不填 = .env 的 AGENT_PREFETCH")
-    ap.add_argument("--type", help="只跑某一类：" + " / ".join(TYPE_NAMES))
-    ap.add_argument("--limit", type=int)
-    ap.add_argument("--no-judge", action="store_true", help="不让 LLM 打分（快）")
-    args = ap.parse_args()
+def load_golden(path: str, type_: str | None = None, limit: int | None = None) -> list[dict]:
+    golden = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+    if type_:
+        golden = [g for g in golden if g["type"] == type_]
+    return golden[:limit] if limit else golden
 
-    golden = [json.loads(l) for l in open(args.path, encoding="utf-8") if l.strip()]
-    if args.type:
-        golden = [g for g in golden if g["type"] == args.type]
-    if args.limit:
-        golden = golden[: args.limit]
-    modes = list(agent.PREFETCH_MODES) if args.prefetch == "matrix" else [args.prefetch or agent.default_prefetch()]
-    if not args.no_judge:
-        from eval.judge import judge
 
-    chunks, vectors = store.load()
-    rows, t_start = [], time.time()
-    for mode in modes:
-        for i, g in enumerate(golden, 1):
-            r = run_one(g, chunks, vectors, mode)
-            c = check(g, r)
-            j = (judge(g["question"], g["answer"], r["answer"]) if not args.no_judge and not r["error"]
-                 else {"score": None if args.no_judge else 0, "reason": r["error"] or ""})
-            row = {"mode": mode, "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
-                   "gold": g["answer"], "answer": r["answer"], "error": r["error"],
-                   "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
-                   "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),
-                   **c, "score": j["score"], "reason": j["reason"], "seconds": r["seconds"]}
-            rows.append(row)
-            mark = lambda b: "—" if b is None else ("✅" if b else "❌")
-            print(f"\n=== [{mode} {i}/{len(golden)}] Q{g['id']}（{TYPE_NAMES.get(g['type'], g['type'])}，{g['employee']}）{g['question']}")
-            print(f"工具：{row['tools'] or '（没有调用）'}")
-            print(f"标准答案：{g['answer']}")
-            print(f"Agent 回答：{r['answer'] or r['error']}")
-            print(f"工具 {mark(c['tool_ok'])}  模型自主 {mark(c['tool_ok_model'])}  依据 {mark(c['grounded'])}"
-                  f"{' 无依据条文' + str(c['unsupported_articles']) if c['unsupported_articles'] else ''}"
-                  f"{' 泄露' + str(c['leak']) if c['leak'] else ''}  语言 {mark(c['lang_ok'])}  "
-                  f"得分 {j['score'] if j['score'] is not None else '-'} {j['reason']}  （{r['seconds']}s）")
+def eval_one(g: dict, chunks, vectors, mode: str, judge_fn=None) -> dict:
+    """一道题：Agent 回答 → 自动检查 →（可选）LLM 打分。命令行和网页的一键评测共用。"""
+    hr.set_today(GOLD_TODAY)
+    r = run_one(g, chunks, vectors, mode)
+    c = check(g, r)
+    if r["error"]:
+        j = {"score": None if judge_fn is None else 0, "reason": r["error"]}
+    else:
+        j = judge_fn(g["question"], g["answer"], r["answer"]) if judge_fn else {"score": None, "reason": ""}
+    return {"mode": mode, "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
+            "gold": g["answer"], "answer": r["answer"], "error": r["error"],
+            "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
+            "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),
+            **c, "score": j["score"], "reason": j["reason"], "seconds": r["seconds"]}
 
-    # ---- 汇总 ----
+
+def _mark(b) -> str:
+    return "—" if b is None else ("✅" if b else "❌")
+
+
+def format_row(row: dict, i: int, n: int) -> str:
+    return (f"\n=== [{row['mode']} {i}/{n}] Q{row['id']}（{TYPE_NAMES.get(row['type'], row['type'])}，{row['employee']}）{row['question']}\n"
+            f"工具：{row['tools'] or '（没有调用）'}\n"
+            f"标准答案：{row['gold']}\n"
+            f"Agent 回答：{row['answer'] or row['error']}\n"
+            f"工具 {_mark(row['tool_ok'])}  模型自主 {_mark(row['tool_ok_model'])}  依据 {_mark(row['grounded'])}"
+            f"{' 无依据条文' + str(row['unsupported_articles']) if row['unsupported_articles'] else ''}"
+            f"{' 泄露' + str(row['leak']) if row['leak'] else ''}  语言 {_mark(row['lang_ok'])}  "
+            f"得分 {row['score'] if row['score'] is not None else '-'} {row['reason']}  （{row['seconds']}s）")
+
+
+def summarize(rows: list[dict], modes: list[str], n_questions: int, minutes: float) -> tuple[str, dict]:
+    """→ (Markdown 汇总, 数字指标 {"by_mode": {mode: {...}}, "minutes": …})"""
     lines = [f"# Agent 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.LLM_MODEL} · 裁判 {os.getenv('JUDGE_MODEL') or config.LLM_MODEL} · 基准日 {GOLD_TODAY} · "
-             f"{len(golden)} 题 × {len(modes)} 种预取模式 · 用时 {(time.time() - t_start) / 60:.1f} 分钟", ""]
+             f"模型 {config.LLM_MODEL} · 裁判 {(os.getenv('JUDGE_MODEL') or config.LLM_MODEL) if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
+             f"{n_questions} 题 × {len(modes)} 种预取模式 · 用时 {minutes:.1f} 分钟", ""]
     by_mode = defaultdict(list)
     for r in rows:
         by_mode[r["mode"]].append(r)
+    modes = [m for m in modes if by_mode[m]]
     lines += ["## 预取模式对比", "", HEADER[0].format("预取模式"), HEADER[1]]
     lines += [stat_row(m, by_mode[m]) for m in modes]
     for m in modes:
@@ -198,7 +206,32 @@ def main():
     lines += ["", "指标说明：工具正确率 = 该调用的工具被调用了（含服务器预取）；模型自主调用正确率 = 服务器没预取的工具，模型自己去调用了（全部预取时为「—」）；"
               "条文检索命中 = 该用的条文（第23/24条）在检索结果里；"
               "依据性 = 回答里的「第N条」都在检索结果里，且没有泄露别人的数据；语言 = 用提问的语言回答。"]
-    summary = "\n".join(lines)
+    return "\n".join(lines), {"by_mode": {m: stat_dict(by_mode[m]) for m in modes}, "minutes": round(minutes, 1)}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("path", nargs="?", default="eval/golden_agent.jsonl")
+    ap.add_argument("--prefetch", default=None, help="all / rules / none / matrix（三种都跑）。不填 = .env 的 AGENT_PREFETCH")
+    ap.add_argument("--type", help="只跑某一类：" + " / ".join(TYPE_NAMES))
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--no-judge", action="store_true", help="不让 LLM 打分（快）")
+    args = ap.parse_args()
+
+    golden = load_golden(args.path, args.type, args.limit)
+    modes = list(agent.PREFETCH_MODES) if args.prefetch == "matrix" else [args.prefetch or agent.default_prefetch()]
+    judge_fn = None
+    if not args.no_judge:
+        from eval.judge import judge as judge_fn
+
+    chunks, vectors = store.load()
+    rows, t_start = [], time.time()
+    for mode in modes:
+        for i, g in enumerate(golden, 1):
+            rows.append(eval_one(g, chunks, vectors, mode, judge_fn))
+            print(format_row(rows[-1], i, len(golden)))
+
+    summary, _ = summarize(rows, modes, len(golden), (time.time() - t_start) / 60)
     print("\n" + summary)
 
     out = Path("eval/results")

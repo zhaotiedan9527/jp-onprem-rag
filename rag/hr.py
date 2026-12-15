@@ -7,6 +7,7 @@
 - SQL 全部用参数（%s），不拼接字符串，防 SQL 注入。
 """
 import os
+from contextvars import ContextVar
 from datetime import date
 from decimal import Decimal
 
@@ -16,8 +17,19 @@ from psycopg.rows import dict_row
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://rag_reader:dev_reader_pw@localhost:5433/hr")
 
 
+_today_override: ContextVar[date | None] = ContextVar("today_override", default=None)
+
+
+def set_today(d: str | date | None):
+    """只在当前线程（上下文）里固定「今天」。评测用：标准答案是按某一天算的，
+    但不能改整个进程的 DEMO_TODAY（API 里同时还有别人在聊天）。"""
+    _today_override.set(date.fromisoformat(d) if isinstance(d, str) else d)
+
+
 def today() -> date:
     """演示时可以用 DEMO_TODAY=2026-12-14 固定「今天」，让结果可重现。"""
+    if (o := _today_override.get()) is not None:
+        return o
     d = os.getenv("DEMO_TODAY")
     return date.fromisoformat(d) if d else date.today()
 

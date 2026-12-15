@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import HistorySidebar from "@/components/HistorySidebar";
+import NavTabs from "@/components/NavTabs";
 import {
   API_URL,
   askStream,
+  fetchHistoryDetail,
   fetchSources,
   fetchUsers,
   type Citation,
@@ -20,6 +23,8 @@ type Msg = {
   citations?: Citation[];
   tools?: ToolCall[];
   timing?: Timing;
+  savedAt?: string; // 从历史记录打开时：当时的时间
+  seconds?: number | null;
   error?: string;
   streaming?: boolean;
 };
@@ -63,6 +68,10 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [apiError, setApiError] = useState("");
+  const [historyOk, setHistoryOk] = useState(true);
+  const [historyKey, setHistoryKey] = useState(0); // +1 → 左侧历史重新读取
+  const [activeHistory, setActiveHistory] = useState<number | null>(null);
+  const user = me || "guest"; // 历史记录按登录用户分开
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -82,6 +91,7 @@ export default function Home() {
       .then((r) => r.json())
       .then((h) => {
         setRerankOk(!!h.reranker);
+        setHistoryOk(h.history !== false);
         if (h.prefetch) setPrefetch(h.prefetch);
       })
       .catch(() => {});
@@ -93,6 +103,33 @@ export default function Home() {
 
   // 更新最后一条（正在生成的）回答
   const patchLast = (f: (m: Msg) => Msg) => setMsgs((ms) => [...ms.slice(0, -1), f(ms[ms.length - 1])]);
+
+  function newChat() {
+    setMsgs([]);
+    setSelected(null);
+    setActiveHistory(null);
+  }
+
+  // 切换登录用户：清空画面（不能让下一个人看到上一个人的对话）
+  function changeUser(no: string) {
+    setMe(no);
+    newChat();
+  }
+
+  async function openHistory(id: number) {
+    try {
+      const h = await fetchHistoryDetail(user, id);
+      setMsgs([
+        { role: "user", text: h.question },
+        { role: "assistant", text: h.answer, citations: h.citations, tools: h.tools, savedAt: h.created_at, seconds: h.seconds },
+      ]);
+      setSelected(1);
+      setFocusCite(null);
+      setActiveHistory(id);
+    } catch (e) {
+      setApiError(`履歴を開けません：${e instanceof Error ? e.message : e}`);
+    }
+  }
 
   async function send(q: string) {
     const question = q.trim();
@@ -107,13 +144,17 @@ export default function Home() {
     abortRef.current = ctrl;
     try {
       await askStream(
-        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0, employee_no: me || undefined, prefetch: me ? prefetch : undefined },
+        { question, source: source || undefined, k: 3, rerank: useRerank ? 15 : 0, employee_no: me || undefined, prefetch: me ? prefetch : undefined, user_no: user },
         {
           onTool: (t) => patchLast((m) => ({ ...m, tools: [...(m.tools ?? []), t] })),
           onCitations: (c) => patchLast((m) => ({ ...m, citations: c })),
           onToken: (t) => patchLast((m) => ({ ...m, text: m.text + t })),
           onReset: (t) => patchLast((m) => ({ ...m, text: t })),
           onDone: (t) => patchLast((m) => ({ ...m, timing: t })),
+          onSaved: (h) => {
+            setActiveHistory(h.id);
+            setHistoryKey((k) => k + 1);
+          },
         },
         ctrl.signal,
       );
@@ -131,19 +172,13 @@ export default function Home() {
     <div className="flex h-full flex-col">
       {/* ---------- 顶栏 ---------- */}
       <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">規</div>
-          <div>
-            <h1 className="text-base font-semibold leading-tight">社内規程 QA</h1>
-            <p className="text-xs text-slate-500">オンプレ RAG · 回答には必ず根拠条文を表示</p>
-          </div>
-        </div>
+        <NavTabs />
         <div className="ml-auto flex items-center gap-4 text-sm">
           <label className="flex items-center gap-2" title="デモ用：本番ではログイン（SSO）で決まります">
             <span className="text-slate-500">ログイン</span>
             <select
               value={me}
-              onChange={(e) => setMe(e.target.value)}
+              onChange={(e) => changeUser(e.target.value)}
               disabled={users.length === 0}
               className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-40"
             >
@@ -195,7 +230,22 @@ export default function Home() {
       {apiError && <div className="bg-red-50 px-6 py-2 text-sm text-red-700">{apiError}</div>}
 
       <div className="flex min-h-0 flex-1">
-        {/* ---------- 左：对话 ---------- */}
+        {/* ---------- 左：历史记录 ---------- */}
+        {historyOk && (
+          <HistorySidebar
+            user={user}
+            refreshKey={historyKey}
+            activeId={activeHistory}
+            disabled={busy}
+            onOpen={openHistory}
+            onNew={newChat}
+            onDeleted={(id) => {
+              if (id === "all" || id === activeHistory) newChat();
+            }}
+          />
+        )}
+
+        {/* ---------- 中：对话 ---------- */}
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="flex-1 overflow-y-auto px-6 py-6">
             {msgs.length === 0 && (
@@ -273,6 +323,12 @@ export default function Home() {
                         {m.timing && (
                           <span className="ml-auto text-xs text-slate-400">
                             検索 {m.timing.retrieve}s · 生成 {m.timing.generate}s
+                          </span>
+                        )}
+                        {m.savedAt && (
+                          <span className="ml-auto text-xs text-slate-400">
+                            履歴 · {new Date(m.savedAt).toLocaleString("ja-JP")}
+                            {m.seconds != null && ` · ${m.seconds}s`}
                           </span>
                         )}
                       </div>

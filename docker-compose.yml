@@ -6,6 +6,8 @@
 # 第一次（或换了 Embedding 服务后）要建索引：
 #   docker compose run --rm api sh -c "python -m rag.ingest data/raw/*.pdf"
 #   docker compose restart api        ← API 启动时才读索引，建完要重启
+# 已有数据库、新增了 db/init 里的 SQL（例如 03_app.sql）时，不用清空，执行一次：
+#   docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/03_app.sql
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -34,12 +36,14 @@ services:
     environment:
       IN_DOCKER: "1"        # 让 .env 里的 localhost 自动换成 host.docker.internal（访问 Mac 上的 Ollama）
       DATABASE_URL: postgresql://rag_reader:${DB_READER_PASSWORD:-dev_reader_pw}@db:5432/hr   # 容器之间用服务名 db 访问
+      APP_DATABASE_URL: postgresql://app_rw:${DB_APP_PASSWORD:-dev_app_pw}@db:5432/hr       # 历史记录 / 评测记录（app schema）
       DEMO_TODAY: ${DEMO_TODAY:-2026-12-14}
       AGENT_PREFETCH: ${AGENT_PREFETCH:-all}   # all（小模型）/ rules（大模型推荐）/ none（对比实验）
     extra_hosts:
       - "host.docker.internal:host-gateway"   # Linux 上也能用 host.docker.internal
     volumes:
       - ./data:/app/data    # PDF 原件和索引放在本机，容器里读写同一份
+      - ./eval/results:/app/eval/results   # 网页一键评测的日志也保存在本机
     ports:
       - "8080:8080"
     depends_on:

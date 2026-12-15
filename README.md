@@ -109,3 +109,27 @@ cd web && npm run dev                       # 右上角「ログイン」选一�
 - `rag/hr.py`：数据访问层（只读账号；查谁由登录用户决定，模型无法指定员工 ID）
 - `rag/agent.py`：Tool Calling 循环。工具：`search_rules` / `get_my_profile` / `get_my_leave_balance` / `get_my_leave_history`。本人数据和相关条文由服务器先取好（小模型不可靠的环节交给代码，详见 [week4 笔记](docs/notes/week4_api_web_agent.md)）
 - `POST /chat/stream`：Agent 的流式接口（事件 `tool` 显示调用了哪个工具）
+
+## 聊天历史 + 网页一键评测
+
+```bash
+# 已经有数据库时（不清空数据），执行一次建表；新建的数据库会自动执行
+docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/03_app.sql
+```
+
+- **聊天历史**（チャット页左侧）：每次问答结束后由后端自动保存到 `app.chat_history`，按登录员工分开（未登录 = guest）。可以搜索、点开回看（回答 + 引用 + 工具调用）、删除一条或全部。切换登录用户时清空画面。
+- **一键评测**（評価页）：选评测集（日语 RAG 50 题 / 中文 53 题 / Agent 21 题）、预取模式（可选 3 种对比）、Reranker、题数、是否打分 →「開始」。
+  - 后台线程运行（`eval/jobs.py`），关掉页面也继续；同一时间只允许 1 个（Ollama / GPU 负载和计时准确）
+  - 页面每秒取一次新日志和进度；可以中止（当前题跑完后停止，已完成的部分照常汇总）
+  - 每题结果存 `app.eval_results`，汇总表存 `app.eval_runs`，日志存 `eval/results/runs/{id}.log`；可下载 `.md`（汇总）/ `.jsonl`（每题明细）/ `.log`（日志）
+  - 「評価の記録」表：历次评测的模型、设置、正答率、依据性 / Recall，调优前后直接对比
+- 命令行评测（`eval.run_eval` / `eval.run_agent_eval`）和网页用的是同一套函数（`eval_one` / `summarize`）。
+- 数据库权限分开：`rag_reader` 只读人事数据（public），`app_rw` 只能读写 `app`（历史 / 评测），互相访问不到。
+
+| 表 | 内容 |
+| --- | --- |
+| `app.chat_history` | 一问一答：user_no、mode（ask/agent）、question、answer、citations、tools、settings、seconds、created_at |
+| `app.eval_runs` | 每次评测：kind、dataset、params、status、total / done_count、metrics、summary_md、error、时间 |
+| `app.eval_results` | 每题：run_id（删评测时级联删除）、mode、qid、type、question、gold、answer、checks、score、reason、seconds |
+
+接口：`GET/DELETE /history`、`GET/DELETE /history/{id}`、`GET /eval/datasets`、`POST/GET /eval/runs`、`GET /eval/runs/{id}`、`GET /eval/runs/{id}/log?offset=`、`POST /eval/runs/{id}/cancel`、`DELETE /eval/runs/{id}`、`GET /eval/runs/{id}/download?fmt=md|jsonl|log`（详见 http://localhost:8080/docs）。

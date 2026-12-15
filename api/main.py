@@ -12,12 +12,13 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from rag import agent, config, hr, rerank, store
+from eval import jobs
+from rag import agent, appdb, config, hr, rerank, store
 from rag.ask import answer, chat_stream, messages_for, retrieve
 
 INDEX: dict = {}  # 启动时把索引读进内存，之后每次请求直接用，不用重复读文件
@@ -27,6 +28,11 @@ INDEX: dict = {}  # 启动时把索引读进内存，之后每次请求直接用
 async def lifespan(app: FastAPI):
     INDEX["chunks"], INDEX["vectors"] = store.load()
     print(f"[api] 索引已加载：{len(INDEX['chunks'])} 块，LLM={config.LLM_MODEL}")
+    try:
+        if n := appdb.fail_stale_runs():
+            print(f"[api] 上次没跑完的评测 {n} 件 → 标记为 failed")
+    except Exception as e:  # 没建 app 表也能启动，只是历史记录和评测不可用
+        print(f"[api] 应用数据库（历史记录/评测）不可用：{e}")
     yield
 
 
@@ -48,6 +54,7 @@ class AskRequest(BaseModel):
                                examples=["モデル就業規則.pdf"])
     k: int = Field(config.TOP_K, ge=1, le=10, description="交给大模型的条文块数")
     rerank: int = Field(0, ge=0, le=50, description="先检索 N 块再用 reranker 选出 k 块；0 = 不用")
+    user_no: str | None = Field(None, description="保存历史记录用的用户（未登录 = guest）")
 
 
 class Citation(BaseModel):
@@ -68,7 +75,7 @@ class AskResponse(BaseModel):
 @app.get("/health", summary="健康检查")
 def health():
     return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": config.LLM_MODEL,
-            "reranker": rerank.available(), "prefetch": agent.default_prefetch()}
+            "reranker": rerank.available(), "prefetch": agent.default_prefetch(), "history": appdb.available()}
 
 
 @app.get("/sources", summary="可检索的文档列表")
@@ -102,6 +109,18 @@ def ask(req: AskRequest):
     )
 
 
+def _save_history(user_no, mode, question, answer_text, cites, tools, settings, timing) -> dict | None:
+    """回答结束后保存到历史记录。数据库没准备好也不影响问答本身"""
+    if not answer_text:
+        return None
+    try:
+        settings = {**settings, "model": config.LLM_MODEL}
+        return appdb.save_chat(user_no, mode, question, answer_text, cites, tools, settings, timing["total"])
+    except Exception as e:
+        print(f"[api] 历史记录保存失败：{e}")
+        return None
+
+
 def _sse(event: str, data) -> str:
     """Server-Sent Events 的格式：每条消息是「event: 名字」+「data: 内容」+ 空行"""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -118,11 +137,17 @@ def ask_stream(req: AskRequest):
         try:
             hits = retrieve(req.question, INDEX["chunks"], INDEX["vectors"], req.k, req.source, req.rerank)
             t1 = time.time()
-            yield _sse("citations", [_citation(h).model_dump() for h in hits])
-            for kind, text in chat_stream(messages_for(req.question, hits)):
-                yield _sse(kind, text)
-            yield _sse("done", {"retrieve": round(t1 - t0, 2), "generate": round(time.time() - t1, 2),
-                                "total": round(time.time() - t0, 2)})
+            cites = [_citation(h).model_dump() for h in hits]
+            yield _sse("citations", cites)
+            text = ""
+            for kind, t in chat_stream(messages_for(req.question, hits)):
+                text = text + t if kind == "token" else t if kind == "reset" else text
+                yield _sse(kind, t)
+            timing = {"retrieve": round(t1 - t0, 2), "generate": round(time.time() - t1, 2), "total": round(time.time() - t0, 2)}
+            yield _sse("done", timing)
+            if saved := _save_history(req.user_no or "guest", "ask", req.question, text, cites, [],
+                                      {"source": req.source, "k": req.k, "rerank": req.rerank}, timing):
+                yield _sse("saved", saved)
         except Exception as e:  # 流已经开始后不能再改 HTTP 状态码，只能用事件告诉前端
             yield _sse("error", str(e))
 
@@ -155,14 +180,150 @@ def chat_stream_api(req: ChatRequest):
 
     def gen():
         t0 = time.time()
+        text, cites, tools = "", [], []
         try:
             for kind, data in agent.run(req.question, req.employee_no, INDEX["chunks"], INDEX["vectors"], req.source, req.prefetch):
                 if kind == "citations":
-                    data = [_citation(h).model_dump() for h in data]
+                    data = cites = [_citation(h).model_dump() for h in data]
+                elif kind == "tool":
+                    tools.append(data)
+                elif kind == "token":
+                    text += data
+                elif kind == "reset":
+                    text = data
                 yield _sse(kind, data)
-            yield _sse("done", {"retrieve": 0, "generate": round(time.time() - t0, 2), "total": round(time.time() - t0, 2)})
+            timing = {"retrieve": 0, "generate": round(time.time() - t0, 2), "total": round(time.time() - t0, 2)}
+            yield _sse("done", timing)
+            if saved := _save_history(req.employee_no, "agent", req.question, text, cites, tools,
+                                      {"source": req.source, "prefetch": req.prefetch or agent.default_prefetch()}, timing):
+                yield _sse("saved", saved)
         except Exception as e:
             yield _sse("error", str(e))
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------------- 聊天历史（app.chat_history） ----------------
+# 演示阶段用 user 参数指定是谁的历史；以后做了登录（JWT），改成从登录信息里取，不再让前端指定。
+def _app_db(f, *a):
+    try:
+        return f(*a)
+    except Exception as e:
+        raise HTTPException(503, f"アプリ用データベースに接続できません（db/init/03_app.sql を実行しましたか？）：{e}")
+
+
+@app.get("/history", summary="历史记录一览（新的在前），q=关键词搜索")
+def history_list(user: str = Query("guest"), q: str | None = Query(None, max_length=200), limit: int = Query(100, le=500)):
+    return _app_db(appdb.list_chats, user, q or None, limit)
+
+
+@app.get("/history/{chat_id}", summary="一条历史记录的详细（回答、引用、工具）")
+def history_get(chat_id: int, user: str = Query("guest")):
+    r = _app_db(appdb.get_chat, user, chat_id)
+    if not r:
+        raise HTTPException(404, "履歴が見つかりません")
+    return r
+
+
+@app.delete("/history/{chat_id}", summary="删除一条历史记录")
+def history_delete(chat_id: int, user: str = Query("guest")):
+    if not _app_db(appdb.delete_chat, user, chat_id):
+        raise HTTPException(404, "履歴が見つかりません")
+    return {"deleted": chat_id}
+
+
+@app.delete("/history", summary="清空这个用户的全部历史记录")
+def history_clear(user: str = Query("guest")):
+    return {"deleted": _app_db(appdb.clear_chats, user)}
+
+
+# ---------------- 一键评测（后台任务，eval/jobs.py） ----------------
+class EvalRequest(BaseModel):
+    dataset: str = Field(..., examples=["golden_agent.jsonl"], description="GET /eval/datasets 里的文件名")
+    limit: int | None = Field(None, ge=1, description="只跑前 N 题（不填 = 全部）")
+    judge: bool = Field(True, description="是否用 LLM 裁判打分")
+    prefetch: Literal["all", "rules", "none", "matrix"] = Field("all", description="Agent 评测的预取模式；matrix = 三种都跑")
+    k: int = Field(config.TOP_K, ge=1, le=10, description="RAG 评测的 Top-K")
+    rerank: int = Field(0, ge=0, le=50, description="RAG 评测：先检索 N 块再 rerank；0 = 不用")
+
+
+@app.get("/eval/datasets", summary="可用的评测集")
+def eval_datasets():
+    return jobs.datasets()
+
+
+@app.post("/eval/runs", summary="开始一次评测（后台运行，马上返回 id）")
+def eval_start(req: EvalRequest):
+    ds = {d["name"]: d for d in jobs.datasets()}.get(req.dataset)
+    if not ds:
+        raise HTTPException(404, f"评测集不存在：{req.dataset}")
+    if req.rerank and not rerank.available():
+        raise HTTPException(400, "没有配置 reranker（.env 里的 RERANK_BASE_URL）")
+    try:
+        run_id = jobs.start(ds["kind"], req.dataset, INDEX["chunks"], INDEX["vectors"], limit=req.limit, judge=req.judge,
+                            prefetch=req.prefetch if req.prefetch else "all", k=req.k, rerank=req.rerank)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    except Exception as e:
+        raise HTTPException(503, f"評価を開始できません：{e}")
+    return {"id": run_id}
+
+
+@app.get("/eval/runs", summary="评测记录一览（新的在前）")
+def eval_runs(limit: int = Query(50, le=200)):
+    return _app_db(appdb.list_runs, limit)
+
+
+@app.get("/eval/runs/{run_id}", summary="一次评测的详细（汇总表 + 每题结果）")
+def eval_run(run_id: int):
+    r = _app_db(appdb.get_run, run_id)
+    if not r:
+        raise HTTPException(404, "評価が見つかりません")
+    r["results"] = appdb.run_results(run_id)
+    return r
+
+
+@app.get("/eval/runs/{run_id}/log", summary="运行日志（offset 之后的新行）+ 进度。网页每秒来取一次")
+def eval_log(run_id: int, offset: int = Query(0, ge=0)):
+    r = _app_db(appdb.get_run, run_id)
+    if not r:
+        raise HTTPException(404, "評価が見つかりません")
+    lines = jobs.read_log(run_id, offset)
+    return {"lines": lines, "next_offset": offset + len(lines), "status": r["status"],
+            "done_count": r["done_count"], "total": r["total"]}
+
+
+@app.post("/eval/runs/{run_id}/cancel", summary="中止正在运行的评测（当前这题跑完后停止）")
+def eval_cancel(run_id: int):
+    if not jobs.cancel(run_id):
+        raise HTTPException(409, "この評価は実行中ではありません")
+    return {"cancelling": run_id}
+
+
+@app.delete("/eval/runs/{run_id}", summary="删除评测记录（连同每题结果和日志文件）")
+def eval_delete(run_id: int):
+    if jobs.current_run_id() == run_id:
+        raise HTTPException(409, "実行中の評価は削除できません。先に中止してください。")
+    if not _app_db(appdb.delete_run, run_id):
+        raise HTTPException(404, "評価が見つかりません")
+    for ext in ("log", "jsonl"):
+        (jobs.RUNS_DIR / f"{run_id}.{ext}").unlink(missing_ok=True)
+    return {"deleted": run_id}
+
+
+@app.get("/eval/runs/{run_id}/download", summary="下载：md=汇总表 / jsonl=每题明细 / log=运行日志")
+def eval_download(run_id: int, fmt: Literal["md", "jsonl", "log"] = "md"):
+    r = _app_db(appdb.get_run, run_id)
+    if not r:
+        raise HTTPException(404, "評価が見つかりません")
+    if fmt == "md":
+        body = r["summary_md"] or "（まだ集計されていません）"
+    elif fmt == "jsonl":
+        body = "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in appdb.run_results(run_id))
+    else:
+        body = "\n".join(jobs.read_log(run_id)) + "\n"
+    name = f"eval_{run_id}_{r['kind']}.{fmt}"
+    media = {"md": "text/markdown", "jsonl": "application/x-ndjson", "log": "text/plain"}[fmt]
+    return PlainTextResponse(body, media_type=f"{media}; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})

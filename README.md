@@ -19,6 +19,8 @@
 | --- | --- |
 | ![web](docs/images/web_chat_mac.png) | ![readonly](docs/images/db_readonly_denied.png) |
 
+**调优记录（9 项，每项的工具、调整和效果）**：[docs/notes/tuning_log.md](docs/notes/tuning_log.md)
+
 GPU 部署流程和截图：[docs/runbook_gpu.md](docs/runbook_gpu.md)
 
 ## 架构

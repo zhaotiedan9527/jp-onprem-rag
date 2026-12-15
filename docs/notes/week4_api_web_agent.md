@@ -102,6 +102,8 @@ FastAPI（api/main.py）
 
 ## 5. 对比实验：4B vs 32B × 预取 开 / 关（2026-12-15）
 
+> 完整版（设置、日志、复现步骤）：[agent_model_comparison.md](agent_model_comparison.md)
+
 想回答的问题：**大模型够强的话，还需要服务器替它预取数据吗？**
 用 `AGENT_PREFETCH=0` 关掉预取，让模型完全自己决定调用哪些工具。6 道题（4 名员工，中日混合，都有标准答案）：
 

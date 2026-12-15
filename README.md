@@ -13,7 +13,7 @@
 | Day 1–2 | Dify 基线 → 自写 RAG（按「第X条」切分、表格整体保留） | 6 题正答率 67% → 100% | [day1.md](docs/notes/day1.md) |
 | 第 3 周 | 53 题评测集 + LLM 自动打分；换上 RunPod GPU 上的 Qwen3-32B | 92% → 93%（裁判也更可靠） | [week3_eval.md](docs/notes/week3_eval.md) |
 | 第 3 周 | 真实日语文档 モデル就業規則（94 页）50 题；按文档过滤、按「項」切分、reranker | 78% → 93% → 94% / 95%（rerank） | [week3_ja_eval.md](docs/notes/week3_ja_eval.md) |
-| 第 4 周 | FastAPI + Web 界面 + PostgreSQL 人事库 + Tool Calling Agent | 4B 小模型也能正确回答本人年休问题；32B 不预取也能自己规划工具调用（6/6） | [week4_api_web_agent.md](docs/notes/week4_api_web_agent.md) |
+| 第 4 周 | FastAPI + Web 界面 + PostgreSQL 人事库 + Tool Calling Agent | 4B 小模型也能正确回答本人年休问题；32B 不预取也能自己规划工具调用（6/6） | [week4_api_web_agent.md](docs/notes/week4_api_web_agent.md)、[模型对比](docs/notes/agent_model_comparison.md) |
 
 | Web 界面（RAG 问答 + 根拠条文） | 只读账号防止 AI 改数据 |
 | --- | --- |

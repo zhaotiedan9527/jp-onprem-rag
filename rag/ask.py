@@ -2,14 +2,39 @@
 
 用法：uv run python -m rag.ask "入职 3 年半有几天年假？"
 """
+import contextvars
 import functools
+import os
 import re
 import sys
 import time
 
 from openai import OpenAI
 
-from rag import config, rerank as rr, store
+from rag import bm25, config, rerank as rr, store
+
+# 检索方式（混合检索的对比实验用）：vector = 只用向量（原来的做法）/ bm25 = 只用关键词 / hybrid = 两个结果用 RRF 合并
+RETRIEVAL_MODES = ("vector", "bm25", "hybrid")
+RETRIEVAL = os.getenv("RETRIEVAL", "vector")
+# 跨语言：中文/英文提问时，先让 LLM 把问题翻成日语再去检索（回答仍然用提问的语言）
+QUERY_TRANSLATE = os.getenv("QUERY_TRANSLATE", "0") == "1"
+# 评测时临时换检索方式：只对当前线程（网页一键评测的后台线程 / 命令行）生效，不影响同时在用的聊天
+_override: contextvars.ContextVar = contextvars.ContextVar("retrieval_override", default=None)
+
+
+def set_retrieval(mode: str | None = None, translate: bool | None = None):
+    _override.set((mode, translate))
+
+
+def current_retrieval() -> tuple[str, bool]:
+    """(检索方式, 是否翻译)：set_retrieval 设过就用设的，否则用 .env"""
+    mode, tr = _override.get() or (None, None)
+    return (mode if mode in RETRIEVAL_MODES else RETRIEVAL), (QUERY_TRANSLATE if tr is None else tr)
+
+
+def retrieval_label() -> str:
+    mode, tr = current_retrieval()
+    return mode + (" + 翻訳" if tr else "")
 
 @functools.lru_cache(maxsize=4)
 def _client_for(base_url: str) -> OpenAI:
@@ -82,12 +107,62 @@ def chat_stream(messages: list[dict], max_tokens: int = 2048):
             yield ("token", delta)
 
 
+TRANSLATE_PROMPT = """次の質問を、日本の就業規則を検索するための日本語の質問に翻訳してください。
+就業規則で使われる用語（年次有給休暇、時間外労働、割増賃金、解雇予告、産前産後休業 など）を使うこと。
+翻訳した日本語の質問だけを1行で出力すること。
+
+質問：{q}"""
+
+
+def _is_japanese(text: str) -> bool:
+    return bool(re.search(r"[\u3040-\u30ff]", text))  # 有假名 = 日语
+
+
+@functools.lru_cache(maxsize=512)
+def _translate_cached(question: str, model: str) -> str:
+    text, _ = chat([{"role": "user", "content": TRANSLATE_PROMPT.format(q=question)}], max_tokens=512)
+    line = next((x.strip() for x in text.splitlines() if x.strip()), "")
+    return line or question
+
+
+def translate_query(question: str) -> str:
+    """中文 / 英文的问题 → 日语检索用的问题。日语问题原样返回。按（问题, 模型）缓存，评测重复跑不会重复调用。"""
+    if _is_japanese(question):
+        return question
+    return _translate_cached(question, config.current()["model"])
+
+
+def rrf(lists: list[list[dict]], c: int = 60) -> list[dict]:
+    """Reciprocal Rank Fusion：每个结果按「在各个列表里的名次」加分 1/(c+名次)，再合并排序。
+    不用管两种分数的尺度（余弦相似度 0〜1，BM25 0〜几十）不一样，只看名次，所以很稳。"""
+    score, item = {}, {}
+    for lst in lists:
+        for rank, h in enumerate(lst, 1):
+            score[h["id"]] = score.get(h["id"], 0) + 1 / (c + rank)
+            item.setdefault(h["id"], h)
+    return [{**item[i], "score": score[i]} for i in sorted(score, key=lambda i: -score[i])]
+
+
 def retrieve(question: str, chunks, vectors, k: int = config.TOP_K, source: str | None = None,
-             rerank_n: int = 0) -> list[dict]:
-    """检索：rerank_n > 0 时先向量检索 rerank_n 块，再用 reranker 选出最好的 k 块；0 = 不用 reranker。"""
-    if rerank_n:
-        return rr.rerank(question, store.search(question, chunks, vectors, rerank_n, source=source), k)
-    return store.search(question, chunks, vectors, k, source=source)
+             rerank_n: int = 0, mode: str | None = None, translate: bool | None = None) -> list[dict]:
+    """检索：
+    mode：vector / bm25 / hybrid（不填 = .env 的 RETRIEVAL）
+    translate：非日语的问题先翻成日语再检索（不填 = .env 的 QUERY_TRANSLATE）
+    rerank_n > 0：先取 rerank_n 块，再用 reranker 选出最好的 k 块；0 = 不用 reranker。"""
+    cur_mode, cur_tr = current_retrieval()
+    mode = mode if mode in RETRIEVAL_MODES else cur_mode
+    q = translate_query(question) if (cur_tr if translate is None else translate) else question
+    n = rerank_n or k
+    if mode == "bm25":
+        hits = bm25.search(q, chunks, n, source=source)
+    elif mode == "hybrid":
+        pool = max(n, 20)  # 两边各取 20 块再合并，太少的话互相补不上
+        hits = rrf([store.search(q, chunks, vectors, pool, source=source), bm25.search(q, chunks, pool, source=source)])[:n]
+    else:
+        hits = store.search(q, chunks, vectors, n, source=source)
+    if q != question:
+        hits = [{**h, "query_ja": q} for h in hits]
+    return rr.rerank(q, hits, k) if rerank_n else hits
 
 
 def messages_for(question: str, hits: list[dict]) -> list[dict]:

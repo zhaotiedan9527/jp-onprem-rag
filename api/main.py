@@ -291,6 +291,8 @@ class EvalRequest(BaseModel):
     prefetch: Literal["all", "rules", "none", "auto", "matrix"] = Field("all", description="Agent 评测的预取模式；auto = 按问题路由；matrix = 四种都跑")
     k: int = Field(config.TOP_K, ge=1, le=10, description="RAG 评测的 Top-K")
     rerank: int = Field(0, ge=0, le=50, description="RAG 评测：先检索 N 块再 rerank；0 = 不用")
+    retrieval: Literal["vector", "bm25", "hybrid"] | None = Field(None, description="检索方式（不填 = .env 的 RETRIEVAL）")
+    translate: bool = Field(False, description="中文/英文提问先翻成日语再检索")
 
 
 @app.get("/eval/datasets", summary="可用的评测集")
@@ -307,7 +309,8 @@ def eval_start(req: EvalRequest, _: User = Depends(require_admin)):
         raise HTTPException(400, "没有配置 reranker（.env 里的 RERANK_BASE_URL）")
     try:
         run_id = jobs.start(ds["kind"], req.dataset, INDEX["chunks"], INDEX["vectors"], limit=req.limit, judge=req.judge,
-                            prefetch=req.prefetch if req.prefetch else "all", k=req.k, rerank=req.rerank)
+                            prefetch=req.prefetch if req.prefetch else "all", k=req.k, rerank=req.rerank,
+                            retrieval=req.retrieval, translate=req.translate)
     except RuntimeError as e:
         raise HTTPException(409, str(e))
     except Exception as e:

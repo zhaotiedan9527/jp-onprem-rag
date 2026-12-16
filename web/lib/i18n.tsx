@@ -88,6 +88,12 @@ const dict = {
   prefetchAll: { ja: "全部", zh: "全部", en: "All" },
   prefetchRules: { ja: "条文のみ", zh: "仅条文", en: "Rules only" },
   prefetchNone: { ja: "なし", zh: "不预取", en: "None" },
+  retrievalMode: { ja: "検索方式", zh: "检索方式", en: "Retrieval" },
+  rtDefault: { ja: "サーバー既定", zh: "服务器默认", en: "Server default" },
+  rtVector: { ja: "ベクトル", zh: "向量", en: "Vector" },
+  rtHybrid: { ja: "ハイブリッド（BM25＋ベクトル）", zh: "混合（BM25＋向量）", en: "Hybrid (BM25 + vector)" },
+  translateQ: { ja: "日本語以外の質問は日本語に翻訳して検索", zh: "非日语问题先翻成日语再检索", en: "Translate non-Japanese questions before search" },
+  s_translate: { ja: "翻訳検索", zh: "翻译检索", en: "translated search" },
   prefetchAuto: { ja: "自動（質問で判定）", zh: "自动（按问题判断）", en: "Auto (by question)" },
   rerankOff: { ja: "reranker 未設定", zh: "未配置 reranker", en: "Reranker not configured" },
 

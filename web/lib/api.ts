@@ -160,7 +160,7 @@ export type EvalRun = {
   id: number;
   kind: "rag" | "agent";
   dataset: string;
-  params: { model?: string; label?: string; backend?: string; judge?: string | null; judge_prompt?: string | null; limit?: number | null; questions?: number; prefetch?: string; prompt?: string; k?: number; rerank?: number };
+  params: { model?: string; label?: string; backend?: string; judge?: string | null; judge_prompt?: string | null; retrieval?: string; translate?: boolean; limit?: number | null; questions?: number; prefetch?: string; prompt?: string; k?: number; rerank?: number };
   status: EvalStatus;
   total: number;
   done_count: number;
@@ -170,7 +170,7 @@ export type EvalRun = {
   finished_at: string | null;
   summary_md?: string | null;
 };
-export type EvalStart = { dataset: string; limit?: number; judge: boolean; prefetch: string; k: number; rerank: number };
+export type EvalStart = { dataset: string; limit?: number; judge: boolean; prefetch: string; k: number; rerank: number; retrieval?: string; translate?: boolean };
 export type EvalLog = { lines: string[]; next_offset: number; status: EvalStatus; done_count: number; total: number };
 
 export const fetchDatasets = () => req<Dataset[]>("GET", "/eval/datasets");

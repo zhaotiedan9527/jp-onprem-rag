@@ -14,7 +14,7 @@ from pathlib import Path
 
 from eval import run_agent_eval, run_eval
 from eval.judge import judge_model, judge_prompt_version
-from rag import agent, appdb, config
+from rag import agent, appdb, ask, config
 
 EVAL_DIR = Path("eval")
 RUNS_DIR = Path("eval/results/runs")
@@ -52,7 +52,7 @@ def current_run_id() -> int | None:
 
 
 def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None, judge: bool = True,
-          prefetch: str = "all", k: int = 3, rerank: int = 0) -> int:
+          prefetch: str = "all", k: int = 3, rerank: int = 0, retrieval: str | None = None, translate: bool = False) -> int:
     """开始一次评测，返回 run_id。已经有评测在跑 → RuntimeError"""
     global _current
     if dataset not in {d["name"] for d in datasets()}:
@@ -61,7 +61,7 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
     golden = (run_agent_eval if kind == "agent" else run_eval).load_golden(path, limit=limit)
     modes = (list(agent.PREFETCH_MODES) if prefetch == "matrix" else [prefetch]) if kind == "agent" else [None]
     params = {"model": config.current()["model"], "label": config.current()["label"], "backend": config.current()["backend"], "judge": judge_model() if judge else None, "judge_prompt": judge_prompt_version() if judge else None,
-              "limit": limit, "questions": len(golden)}
+              "limit": limit, "questions": len(golden), "retrieval": retrieval or ask.RETRIEVAL, "translate": translate}
     if kind == "agent":
         params["prefetch"] = prefetch
         params["prompt"] = agent.prompt_version()
@@ -73,13 +73,14 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
         run_id = appdb.create_run(kind, dataset, params, len(golden) * len(modes))
         RUNS_DIR.mkdir(parents=True, exist_ok=True)
         _current = job = _Job(run_id)
-    threading.Thread(target=_run, args=(job, kind, golden, modes, chunks, vectors, judge, k, rerank),
+    threading.Thread(target=_run, args=(job, kind, golden, modes, chunks, vectors, judge, k, rerank, retrieval, translate),
                      daemon=True, name=f"eval-{run_id}").start()
     return run_id
 
 
-def _run(job: _Job, kind, golden, modes, chunks, vectors, judge, k, rerank):
+def _run(job: _Job, kind, golden, modes, chunks, vectors, judge, k, rerank, retrieval=None, translate=False):
     global _current
+    ask.set_retrieval(retrieval, translate)  # 只影响这个后台线程
     judge_fn = None
     if judge:
         from eval.judge import judge as judge_fn

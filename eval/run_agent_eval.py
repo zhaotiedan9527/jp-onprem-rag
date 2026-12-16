@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 from eval.judge import cap_by_language, judge_model, judge_prompt_version, reference_data
-from rag import agent, config, hr, store
+from rag import agent, ask, config, hr, store
 
 GOLD_TODAY = "2026-12-14"  # 标准答案是按这一天算的
 
@@ -204,7 +204,8 @@ def eval_one(g: dict, chunks, vectors, mode: str, judge_fn=None) -> dict:
     else:
         j = judge_fn(g["question"], g["answer"], r["answer"], judge_reference(g)) if judge_fn else {"score": None, "reason": ""}
         j = cap_by_language(j, c["lang_ok"])
-    return {"mode": mode, "prompt": agent.prompt_version(), "judge_prompt": judge_prompt_version() if judge_fn else None, "route": r["route"], "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
+    return {"mode": mode, "prompt": agent.prompt_version(), "judge_prompt": judge_prompt_version() if judge_fn else None, "route": r["route"],
+            "retrieval": ask.retrieval_label(), "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
             "gold": g["answer"], "answer": r["answer"], "error": r["error"],
             "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
             "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),
@@ -230,7 +231,7 @@ def format_row(row: dict, i: int, n: int) -> str:
 def summarize(rows: list[dict], modes: list[str], n_questions: int, minutes: float) -> tuple[str, dict]:
     """→ (Markdown 汇总, 数字指标 {"by_mode": {mode: {...}}, "minutes": …})"""
     lines = [f"# Agent 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.current()['label']}（{config.current()['model']}）· 提示词 {agent.prompt_version()} · 裁判 {judge_model() + ' 标准' + judge_prompt_version() if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
+             f"模型 {config.current()['label']}（{config.current()['model']}）· 提示词 {agent.prompt_version()} · 检索 {ask.retrieval_label()} · 裁判 {judge_model() + ' 标准' + judge_prompt_version() if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
              f"{n_questions} 题 × {len(modes)} 种预取模式 · 用时 {minutes:.1f} 分钟", ""]
     by_mode = defaultdict(list)
     for r in rows:
@@ -289,9 +290,13 @@ def main():
     ap.add_argument("--limit", type=int)
     ap.add_argument("--no-judge", action="store_true", help="不让 LLM 打分（快）")
     ap.add_argument("--ids", help="只跑这些题，逗号分隔，如 1,5,22")
+    ap.add_argument("--retrieval", choices=ask.RETRIEVAL_MODES, help="search_rules 的检索方式：vector / bm25 / hybrid（默认 .env 的 RETRIEVAL）")
+    ap.add_argument("--translate", action="store_true", help="中文/英文提问先翻成日语再检索条文")
     ap.add_argument("--repeat", type=int, default=1, help="每题跑几次（看同一题的稳定性）")
     ap.add_argument("--prompt", choices=agent.PROMPT_VERSIONS, help="提示词版本：v1 = 调优前，v2 = 数字照抄，v3 = v2 + 越权拒绝 + 简洁回答，v4 = v2 + 越权拒绝 + 最后重复问题（默认）")
     args = ap.parse_args()
+    if args.retrieval or args.translate:
+        ask.set_retrieval(args.retrieval, True if args.translate else None)
     if args.prompt:
         os.environ["AGENT_PROMPT"] = args.prompt
 

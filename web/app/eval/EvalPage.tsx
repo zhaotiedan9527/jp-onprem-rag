@@ -53,6 +53,8 @@ function settingsText(t: T, r: EvalRun) {
   if (r.kind === "agent") parts.push(t("s_prefetch", { m: p.prefetch === "matrix" ? t("s_matrix") : (p.prefetch ?? "") }));
   else parts.push(`K=${p.k}${p.rerank ? ` · Rerank ${p.rerank}→${p.k}` : ""}`);
   if (p.limit) parts.push(t("s_first", { n: p.limit }));
+  if (p.retrieval && p.retrieval !== "vector") parts.push(p.retrieval);
+  if (p.translate) parts.push(t("s_translate"));
   if (!p.judge) parts.push(t("s_nojudge"));
   else if (p.judge_prompt) parts.push(`judge ${p.judge_prompt}`);
   return parts.join(" · ");
@@ -78,6 +80,8 @@ export default function EvalPage() {
 
   // 设置
   const [dataset, setDataset] = useState("golden_agent.jsonl");
+  const [retrieval, setRetrieval] = useState("");
+  const [translate, setTranslate] = useState(false);
   const [limit, setLimit] = useState("");
   const [judge, setJudge] = useState(true);
   const [prefetch, setPrefetch] = useState("all");
@@ -191,6 +195,8 @@ export default function EvalPage() {
         prefetch,
         k: 3,
         rerank: useRerank ? 15 : 0,
+        retrieval: retrieval || undefined,
+        translate,
       });
       setTab("log");
       selectRun(id);
@@ -259,7 +265,7 @@ export default function EvalPage() {
                 <option value="all">{t("pfAll")}</option>
                 <option value="rules">{t("prefetchRules")}</option>
                 <option value="none">{t("prefetchNone")}</option>
-              <option value="auto">{t("prefetchAuto")}</option>
+                <option value="auto">{t("prefetchAuto")}</option>
                 <option value="matrix">{t("pfMatrix")}</option>
               </select>
             </>
@@ -269,6 +275,18 @@ export default function EvalPage() {
               {t("rerank15")}
             </label>
           )}
+
+          <label className="mt-4 block text-xs text-slate-500">{t("retrievalMode")}</label>
+          <select value={retrieval} onChange={(e) => setRetrieval(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">
+            <option value="">{t("rtDefault")}</option>
+            <option value="vector">{t("rtVector")}</option>
+            <option value="bm25">BM25</option>
+            <option value="hybrid">{t("rtHybrid")}</option>
+          </select>
+          <label className="mt-2 flex items-center gap-2">
+            <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />
+            {t("translateQ")}
+          </label>
 
           <label className="mt-4 block text-xs text-slate-500">{t("questions", { n: ds ? t("questionsN", { n: ds.questions }) : "" })}</label>
           <input

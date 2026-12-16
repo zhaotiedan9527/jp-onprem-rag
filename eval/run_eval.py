@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 from rag import config, store
+from rag import ask
 from rag.ask import answer
 
 TYPE_NAMES = {"lookup": "直接查找", "table": "查表格", "multi": "多条件/计算", "none": "资料里没有", "ja": "日语提问",
@@ -46,7 +47,7 @@ def eval_one(g: dict, chunks, vectors, k: int, rerank: int = 0, no_filter: bool 
     hit = all((g["source"], a) in got for a in gold_arts) if gold_arts else None
     j = judge_fn(g["question"], g["answer"], res["answer"]) if judge_fn else {"score": None, "reason": ""}
     return {"id": g["id"], "type": g.get("type", "-"), "question": g["question"], "gold": g["answer"],
-            "answer": res["answer"], "hit": hit, "score": j["score"], "reason": j["reason"],
+            "answer": res["answer"], "hit": hit, "retrieval": ask.retrieval_label(), "score": j["score"], "reason": j["reason"],
             "retrieved": [h["title"] for h in res["hits"]],
             "retrieved_articles": sorted(a for _, a in got if a),
             "seconds": round(res["t_retrieve"] + res["t_generate"], 1)}
@@ -76,7 +77,7 @@ def summarize(rows: list[dict], k: int, rerank: int, no_filter: bool, minutes: f
     for r in rows:
         by_type[r["type"]].append(r)
     lines = [f"# 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.current()['model']} · Top-K {k} · {f'Rerank {rerank}→{k}' if rerank else '无 Rerank'} · {'不过滤' if no_filter else '按文档过滤'} · {len(rows)} 题 · 用时 {minutes:.1f} 分钟", "",
+             f"模型 {config.current()['model']} · 检索 {ask.retrieval_label()} · Top-K {k} · {f'Rerank {rerank}→{k}' if rerank else '无 Rerank'} · {'不过滤' if no_filter else '按文档过滤'} · {len(rows)} 题 · 用时 {minutes:.1f} 分钟", "",
              "| 题型 | 题数 | Recall@K | 正答率（0/1/2 打分） |", "| --- | --- | --- | --- |"]
     for t in list(TYPE_NAMES) + [t for t in by_type if t not in TYPE_NAMES]:
         if t in by_type:
@@ -104,7 +105,11 @@ def main():
     ap.add_argument("--rerank", type=int, default=0, metavar="N",
                     help="先向量检索 N 块，再用 reranker 选出 K 块（如 --rerank 15）；默认 0 = 不用")
     ap.add_argument("--no-filter", action="store_true", help="不按文档过滤，在所有文档里一起检索（对比用）")
+    ap.add_argument("--retrieval", choices=ask.RETRIEVAL_MODES, help="检索方式：vector / bm25 / hybrid（默认 .env 的 RETRIEVAL）")
+    ap.add_argument("--translate", action="store_true", help="中文/英文提问先翻成日语再检索")
     args = ap.parse_args()
+    if args.retrieval or args.translate:
+        ask.set_retrieval(args.retrieval, True if args.translate else None)
 
     golden = load_golden(args.path, args.type, args.limit)
     judge_fn = None

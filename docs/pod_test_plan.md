@@ -30,7 +30,7 @@
 | 3-3 | `uv run python -m eval.run_agent_eval --prefetch matrix` | `all_32b_matrix.jsonl` | 32B × 4 种预取（all / rules / none / auto），约 20 分钟 |
 | 3-4 | `uv run python -m eval.run_retrieval` | `retrieval_32b.md` | 检索对比（翻译用 32B） |
 | 3-5 | `uv run python -m eval.run_retrieval --rerank 15` | `retrieval_32b_rerank.md` | 加 Reranker |
-| 3-6 | `uv run python -m eval.run_eval eval/golden_ja.jsonl` | `rag_vector.jsonl` | RAG 50 题，向量（基准） |
+| 3-6 | `uv run python -m eval.run_eval eval/golden_ja.jsonl --retrieval vector` | `rag_vector.jsonl` | RAG 50 题，向量（基准） |
 | 3-7 | `uv run python -m eval.run_eval eval/golden_ja.jsonl --retrieval hybrid` | `rag_hybrid.jsonl` | RAG 50 题，混合 |
 | 3-8 | `uv run python -m eval.run_eval eval/golden_ja.jsonl --retrieval hybrid --rerank 15` | `rag_hybrid_rerank.jsonl` | RAG 50 题，混合 + Reranker |
 | 3-9 | `uv run python -m eval.run_agent_eval --prefetch auto --retrieval hybrid --translate` | `all_32b_auto_hybrid.jsonl` | Agent 最终配置（Q23 英文题能否检索到第 24 条） |

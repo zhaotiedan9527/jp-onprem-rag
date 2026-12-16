@@ -15,7 +15,7 @@ from rag import bm25, config, rerank as rr, store
 
 # 检索方式（混合检索的对比实验用）：vector = 只用向量（原来的做法）/ bm25 = 只用关键词 / hybrid = 两个结果用 RRF 合并
 RETRIEVAL_MODES = ("vector", "bm25", "hybrid")
-RETRIEVAL = os.getenv("RETRIEVAL", "vector")
+RETRIEVAL = os.getenv("RETRIEVAL", "hybrid")  # 实测（tuning_log §15）：日语 Top1 86%→93%，中文不变
 # 跨语言：中文/英文提问时，先让 LLM 把问题翻成日语再去检索（回答仍然用提问的语言）
 QUERY_TRANSLATE = os.getenv("QUERY_TRANSLATE", "0") == "1"
 # 评测时临时换检索方式：只对当前线程（网页一键评测的后台线程 / 命令行）生效，不影响同时在用的聊天

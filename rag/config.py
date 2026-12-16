@@ -40,6 +40,9 @@ if os.getenv("IN_DOCKER") == "1":
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL") or (LLM_MODEL if not _env_pod else "qwen3:4b-instruct-2507-q4_K_M")
 POD_LLM_MODEL = os.getenv("POD_LLM_MODEL") or (LLM_MODEL if _env_pod else "qwen3")
 
+# Pod 上 vLLM 用 --served-model-name qwen3 对外，名字里看不出大小，所以另外写（start_vllm.sh 用的是 Qwen3-32B-AWQ）
+POD_LLM_SIZE = os.getenv("POD_LLM_SIZE", "32B")
+
 ENV_BACKEND = "pod" if _env_pod else "ollama"   # .env 里写的是哪种
 _state = {"backend": ENV_BACKEND, "pod_id": _env_pod.group(1) if _env_pod else ""}
 
@@ -53,7 +56,12 @@ def valid_pod_id(pod_id: str) -> bool:
 
 
 def current() -> dict:
-    """现在用哪个模型：{backend, pod_id, base_url, model, rerank_url}"""
+    """现在用哪个模型：{backend, pod_id, base_url, model, label, rerank_url}"""
+    m = _current()
+    return {**m, "label": model_label(m["model"], m["backend"])}
+
+
+def _current() -> dict:
     b, pod = _state["backend"], _state["pod_id"]
     if b == ENV_BACKEND and (b == "ollama" or pod == (_env_pod.group(1) if _env_pod else "")):
         # 和 .env 一致：完全按 .env（包括 RERANK_BASE_URL）
@@ -63,6 +71,15 @@ def current() -> dict:
         llm, rerank = pod_urls(pod)
         return {"backend": "pod", "pod_id": pod, "base_url": llm, "model": POD_LLM_MODEL, "rerank_url": rerank}
     return {"backend": "ollama", "pod_id": pod, "base_url": OLLAMA_BASE_URL, "model": OLLAMA_MODEL, "rerank_url": ""}
+
+
+def model_label(name: str, backend: str = "") -> str:
+    """界面上显示的短名字 + 参数量：qwen3:4b-instruct-2507-q4_K_M → qwen3 4B，Pod 的 qwen3 → qwen3 32B"""
+    low = (name or "").lower()
+    base = low.split("/")[-1].split(":")[0].split("-")[0] or "?"
+    m = _re.search(r"[:\-_/](\d+(?:\.\d+)?)b(?![a-z])", low)
+    size = f"{m.group(1)}B" if m else (POD_LLM_SIZE if backend == "pod" else "")
+    return f"{base} {size}".strip()
 
 
 def set_backend(backend: str, pod_id: str = ""):

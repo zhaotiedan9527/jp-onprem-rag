@@ -155,7 +155,7 @@ export type EvalRun = {
   id: number;
   kind: "rag" | "agent";
   dataset: string;
-  params: { model?: string; judge?: string | null; limit?: number | null; questions?: number; prefetch?: string; k?: number; rerank?: number };
+  params: { model?: string; label?: string; backend?: string; judge?: string | null; limit?: number | null; questions?: number; prefetch?: string; k?: number; rerank?: number };
   status: EvalStatus;
   total: number;
   done_count: number;
@@ -194,10 +194,13 @@ export type ModelInfo = {
   backend: "ollama" | "pod";
   pod_id: string;
   model: string;
+  label: string;
   base_url: string;
   reranker: boolean;
   ollama_model: string;
   pod_model: string;
+  ollama_label: string;
+  pod_label: string;
   api_key_set: boolean;
   embedding: string;
 };
@@ -207,5 +210,14 @@ export const saveModel = (backend: string, pod_id: string) => req<ModelInfo>("PU
 export const testModel = (backend: string, pod_id: string) => req<ModelTest>("POST", "/admin/model/test", { backend, pod_id });
 
 // 界面上显示的模型名只取主名：qwen3:4b-instruct-2507-q4_K_M → qwen3、Qwen/Qwen3-32B-AWQ → qwen3（完整名放在 title 里）
-export const shortModel = (name?: string | null) =>
-  name ? (name.split("/").pop() ?? name).split(":")[0].split("-")[0].toLowerCase() : "—";
+// 界面上显示的模型名：短名字 + 参数量（"qwen3 4B" / "qwen3 32B"）。后端给了 label 就直接用；
+// 旧的评测记录没有 label，就从全名里找 "4b" 这样的大小，Pod（名字只有 qwen3）默认 32B
+export function shortModel(name?: string | null, label?: string | null, backend?: string | null) {
+  if (label) return label;
+  if (!name) return "—";
+  const low = name.toLowerCase();
+  const base = (low.split("/").pop() ?? low).split(":")[0].split("-")[0];
+  const m = low.match(/[:\-_/](\d+(?:\.\d+)?)b(?![a-z])/);
+  const size = m ? `${m[1]}B` : backend === "pod" ? "32B" : "";
+  return size ? `${base} ${size}` : base;
+}

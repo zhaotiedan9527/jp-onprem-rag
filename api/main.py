@@ -81,7 +81,7 @@ class AskResponse(BaseModel):
 @app.get("/health", summary="健康检查（不需要登录）")
 def health():
     m = config.current()
-    return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": m["model"], "backend": m["backend"],
+    return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": m["model"], "llm_label": m["label"], "backend": m["backend"],
             "reranker": rerank.available(), "prefetch": agent.default_prefetch(), "history": appdb.available()}
 
 
@@ -380,8 +380,10 @@ class ModelSetting(BaseModel):
 
 def _model_view() -> dict:
     m = config.current()
-    return {"backend": m["backend"], "pod_id": m["pod_id"], "model": m["model"], "base_url": m["base_url"],
+    return {"backend": m["backend"], "pod_id": m["pod_id"], "model": m["model"], "label": m["label"], "base_url": m["base_url"],
             "reranker": rerank.available(), "ollama_model": config.OLLAMA_MODEL, "pod_model": config.POD_LLM_MODEL,
+            "ollama_label": config.model_label(config.OLLAMA_MODEL, "ollama"),
+            "pod_label": config.model_label(config.POD_LLM_MODEL, "pod"),
             "api_key_set": config.API_KEY not in ("", "ollama"),  # 只告诉有没有设置，不返回 Key 本身
             "embedding": config.EMB_BASE_URL}
 

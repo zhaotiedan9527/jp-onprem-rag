@@ -59,18 +59,19 @@ export default function ModelSettings() {
       <p className="text-xs text-slate-500">{t("modelSection")}</p>
       {info && (
         <p className="mt-1 text-xs text-slate-400" title={info.model}>
-          {t("currentModel", { model: `${shortModel(info.model)} · ${info.backend === "pod" ? t("backendPod") : t("backendOllama")}` })}
+          {t("currentModel", { model: `${shortModel(info.model, info.label)} · ${info.backend === "pod" ? t("backendPod") : t("backendOllama")}` })}
         </p>
       )}
       <div className="mt-2 flex flex-col gap-1">
         {(["ollama", "pod"] as const).map((b) => {
           const full = b === "ollama" ? info?.ollama_model : info?.pod_model;
+          const label = b === "ollama" ? info?.ollama_label : info?.pod_label;
           return (
             <label key={b} className="flex items-center gap-2 rounded-md px-1 py-1 whitespace-nowrap hover:bg-slate-50">
               <input type="radio" name="backend" checked={backend === b} onChange={() => setBackend(b)} />
               <span>{b === "ollama" ? t("backendOllama") : t("backendPod")}</span>
               <span className="ml-auto rounded bg-slate-100 px-1.5 text-xs text-slate-500" title={full}>
-                {shortModel(full)}
+                {shortModel(full, label, b)}
               </span>
             </label>
           );

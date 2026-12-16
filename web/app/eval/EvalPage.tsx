@@ -48,7 +48,7 @@ function Badge({ s }: { s: EvalStatus }) {
 // 历次记录表里的「设置」和「结果」列
 function settingsText(t: T, r: EvalRun) {
   const p = r.params;
-  const parts = [shortModel(p.model)];
+  const parts = [shortModel(p.model, p.label, p.backend)];
   if (r.kind === "agent") parts.push(t("s_prefetch", { m: p.prefetch === "matrix" ? t("s_matrix") : (p.prefetch ?? "") }));
   else parts.push(`K=${p.k}${p.rerank ? ` · Rerank ${p.rerank}→${p.k}` : ""}`);
   if (p.limit) parts.push(t("s_first", { n: p.limit }));
@@ -70,6 +70,7 @@ export default function EvalPage() {
   const [datasets, setDatasets] = useState<Dataset[]>([]);
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [model, setModel] = useState("");
+  const [modelLabel, setModelLabel] = useState("");
   const [rerankOk, setRerankOk] = useState(false);
   const [error, setError] = useState<UiError>(null);
 
@@ -117,6 +118,7 @@ export default function EvalPage() {
         .then((r) => r.json())
         .then((h) => {
           setModel(h.llm);
+          setModelLabel(h.llm_label ?? "");
           setRerankOk(!!h.reranker);
           if (h.prefetch) setPrefetch(h.prefetch);
         })
@@ -216,7 +218,7 @@ export default function EvalPage() {
       <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
         <NavTabs />
         <p className="ml-auto text-sm text-slate-500">
-          {t("model")} <span className="font-medium text-slate-700" title={model}>{shortModel(model)}</span>
+          {t("model")} <span className="font-medium text-slate-700" title={model}>{shortModel(model, modelLabel)}</span>
         </p>
         <UserBadge />
       </header>

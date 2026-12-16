@@ -60,7 +60,7 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
     path = str(EVAL_DIR / dataset)
     golden = (run_agent_eval if kind == "agent" else run_eval).load_golden(path, limit=limit)
     modes = (list(agent.PREFETCH_MODES) if prefetch == "matrix" else [prefetch]) if kind == "agent" else [None]
-    params = {"model": config.current()["model"], "backend": config.current()["backend"], "judge": judge_model() if judge else None,
+    params = {"model": config.current()["model"], "label": config.current()["label"], "backend": config.current()["backend"], "judge": judge_model() if judge else None,
               "limit": limit, "questions": len(golden)}
     if kind == "agent":
         params["prefetch"] = prefetch
@@ -83,7 +83,7 @@ def _run(job: _Job, kind, golden, modes, chunks, vectors, judge, k, rerank):
     if judge:
         from eval.judge import judge as judge_fn
     rows, t0, status, error = [], time.time(), "done", None
-    job.log(f"# 評価 #{job.run_id} 開始：{kind} · モデル {config.current()['model']} · {len(golden)} 題 × {len(modes)} モード")
+    job.log(f"# 評価 #{job.run_id} 開始：{kind} · モデル {config.current()['label']}（{config.current()['model']}） · {len(golden)} 題 × {len(modes)} モード")
     try:
         for mode in modes:
             for i, g in enumerate(golden, 1):

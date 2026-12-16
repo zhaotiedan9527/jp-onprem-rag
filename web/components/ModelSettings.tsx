@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { fetchModel, saveModel, shortModel, testModel, type ModelInfo, type ModelTest } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { useRerankPref } from "@/lib/prefs";
 
 // 设置菜单里的「回答模型」（只有 admin 能看到）：本地 Ollama ⇄ RunPod（填 Pod ID）
 export default function ModelSettings() {
@@ -12,6 +13,8 @@ export default function ModelSettings() {
   const [podId, setPodId] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [useRerank, setUseRerank] = useRerankPref();
+  const rerankOk = !!info?.reranker; // 当前使用的后端有 reranker（RunPod）才可以打开
 
   useEffect(() => {
     fetchModel()
@@ -94,6 +97,14 @@ export default function ModelSettings() {
           {t("save")}
         </button>
       </div>
+      <label
+        className={`mt-3 flex items-center gap-2 ${rerankOk ? "" : "opacity-40"}`}
+        title={rerankOk ? t("rerankHint") : t("rerankPodOnly")}
+      >
+        <input type="checkbox" disabled={!rerankOk} checked={rerankOk && useRerank} onChange={(e) => setUseRerank(e.target.checked)} />
+        <span>Reranker</span>
+        <span className="text-xs text-slate-400">{rerankOk ? t("rerankHint") : t("rerankPodOnly")}</span>
+      </label>
       {msg && <p className={`mt-2 text-xs break-all ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}
       <p className="mt-2 text-xs text-slate-400">{t("modelNote")}</p>
     </div>

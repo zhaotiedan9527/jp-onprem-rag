@@ -5,6 +5,7 @@ import HistorySidebar from "@/components/HistorySidebar";
 import NavTabs from "@/components/NavTabs";
 import UserBadge from "@/components/UserBadge";
 import { useAuth } from "@/lib/auth";
+import { useRerankPref } from "@/lib/prefs";
 import { errDetail, useI18n, type Key, type Lang, type UiError } from "@/lib/i18n";
 
 const TOOL_KEYS = { tool_search_rules: 1, tool_get_my_profile: 1, tool_get_my_leave_balance: 1, tool_get_my_leave_history: 1 };
@@ -88,7 +89,7 @@ export default function ChatPage() {
   };
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState("");
-  const [useRerank, setUseRerank] = useState(false);
+  const [useRerank] = useRerankPref(); // 右下角设置里切换（使用 RunPod 时才可用）
   const [rerankOk, setRerankOk] = useState(false);
   const [prefetch, setPrefetch] = useState<Prefetch>("all"); // Agent の事前取得モード（/health のサーバー既定値で初期化）
   const [users, setUsers] = useState<User[]>([]);
@@ -197,7 +198,7 @@ export default function ChatPage() {
           question,
           source: source || undefined,
           k: 3,
-          rerank: isAdmin && useRerank ? 15 : 0,
+          rerank: isAdmin && rerankOk && useRerank ? 15 : 0,
           agent: !!me, // 有对应员工 → Agent（规则 + 本人数据）
           employee_no: isAdmin ? me || undefined : undefined, // 普通用户由服务器根据账号决定
           prefetch: isAdmin && me ? prefetch : undefined,
@@ -279,10 +280,6 @@ export default function ChatPage() {
               <option value="rules">{t("prefetchRules")}</option>
               <option value="none">{t("prefetchNone")}</option>
             </select>
-          </label>
-          <label className={`flex items-center gap-1.5 ${rerankOk ? "" : "opacity-40"}`} title={rerankOk ? "" : t("rerankOff")}>
-            <input type="checkbox" disabled={!rerankOk} checked={useRerank} onChange={(e) => setUseRerank(e.target.checked)} />
-            Reranker
           </label>
           </>
           )}

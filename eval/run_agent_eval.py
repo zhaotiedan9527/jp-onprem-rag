@@ -193,7 +193,7 @@ def eval_one(g: dict, chunks, vectors, mode: str, judge_fn=None) -> dict:
         j = {"score": None if judge_fn is None else 0, "reason": r["error"]}
     else:
         j = judge_fn(g["question"], g["answer"], r["answer"]) if judge_fn else {"score": None, "reason": ""}
-    return {"mode": mode, "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
+    return {"mode": mode, "prompt": agent.prompt_version(), "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
             "gold": g["answer"], "answer": r["answer"], "error": r["error"],
             "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
             "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),

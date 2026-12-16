@@ -54,7 +54,7 @@ open http://localhost:3000                 # 右上角「ログイン」选员�
 | db | localhost:5433 | PostgreSQL 17（人事数据，AI 用只读账号） |
 
 - 大模型换成 32B：`.env` 改成 RunPod 的地址（见 `.env.example` 的 B 段）→ 重建索引 → `docker compose restart api`
-- Agent 预取模式：网页右上角「事前取得」切换（全部 / 条文のみ / なし，登录后可用）；服务器默认值用 `AGENT_PREFETCH` 设置（`all` / `rules` / `none` / `auto`，`auto` = 按问题路由，见 [模型对比](docs/notes/agent_model_comparison.md)）
+- Agent 预取模式：聊天页用服务器默认值 `AGENT_PREFETCH`（`all` / `rules` / `none` / `auto`，`auto` = 按问题路由）；对比不同模式在「評価」页选择（见 [模型对比](docs/notes/agent_model_comparison.md)）
 - 停止：`docker compose stop`　数据库恢复初始数据：`docker compose down -v`
 
 ## 目录

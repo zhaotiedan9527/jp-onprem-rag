@@ -16,7 +16,6 @@ import {
   fetchSources,
   fetchUsers,
   type Citation,
-  type Prefetch,
   type Source,
   type Timing,
   type ToolCall,
@@ -91,7 +90,7 @@ export default function ChatPage() {
   const [source, setSource] = useState("");
   const [useRerank] = useRerankPref(); // 右下角设置里切换（使用 RunPod 时才可用）
   const [rerankOk, setRerankOk] = useState(false);
-  const [prefetch, setPrefetch] = useState<Prefetch>("all"); // Agent の事前取得モード（/health のサーバー既定値で初期化）
+  // Agent の事前取得モードはサーバー既定値（.env の AGENT_PREFETCH）。比較は評価ページで行う
   const [users, setUsers] = useState<User[]>([]);
   // admin：用下拉切换「以哪个员工的身份测试」（空 = 只问规章）。普通用户：固定为自己账号的员工
   const [actAs, setActAs] = useState("");
@@ -123,7 +122,6 @@ export default function ChatPage() {
         .then((h) => {
           setRerankOk(!!h.reranker);
           setHistoryOk(h.history !== false);
-          if (h.prefetch) setPrefetch(h.prefetch);
         })
         .catch(() => {});
     load();
@@ -205,7 +203,6 @@ export default function ChatPage() {
           rerank: isAdmin && rerankOk && useRerank ? 15 : 0,
           agent: !!me, // 有对应员工 → Agent（规则 + 本人数据）
           employee_no: isAdmin ? me || undefined : undefined, // 普通用户由服务器根据账号决定
-          prefetch: isAdmin && me ? prefetch : undefined,
           act_as: historyAs,
         },
         {
@@ -289,7 +286,6 @@ export default function ChatPage() {
             <span className="text-slate-400">{t("testAs")}</span>
             <span className="min-w-0 flex-1 truncate font-medium">
               {users.find((u) => u.employee_no === me)?.name ?? t("notLoggedIn")}
-              {me && ` · ${prefetch === "all" ? t("prefetchAll") : prefetch === "rules" ? t("prefetchRules") : prefetch === "auto" ? t("prefetchAuto") : t("prefetchNone")}`}
             </span>
             <span className="text-slate-400">{ctlOpen ? "▴" : "▾"}</span>
           </button>
@@ -326,23 +322,6 @@ export default function ChatPage() {
                   {s.source.replace(/\.pdf$/, "")}（{s.chunks}）
                 </option>
               ))}
-            </select>
-          </label>
-          <label
-            className={`flex items-center gap-2 ${me ? "" : "opacity-40"}`}
-            title={t("prefetchTitle")}
-          >
-            <span className="w-20 shrink-0 whitespace-nowrap text-slate-500 sm:w-auto">{t("prefetch")}</span>
-            <select
-              value={prefetch}
-              onChange={(e) => setPrefetch(e.target.value as Prefetch)}
-              disabled={!me}
-              className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-60 sm:flex-none"
-            >
-              <option value="all">{t("prefetchAll")}</option>
-              <option value="rules">{t("prefetchRules")}</option>
-              <option value="none">{t("prefetchNone")}</option>
-              <option value="auto">{t("prefetchAuto")}</option>
             </select>
           </label>
         </div>

@@ -64,6 +64,7 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
               "limit": limit, "questions": len(golden)}
     if kind == "agent":
         params["prefetch"] = prefetch
+        params["prompt"] = agent.prompt_version()
     else:
         params.update(k=k, rerank=rerank)
     with _lock:
@@ -93,7 +94,7 @@ def _run(job: _Job, kind, golden, modes, chunks, vectors, judge, k, rerank):
                     row = run_agent_eval.eval_one(g, chunks, vectors, mode, judge_fn)
                     text = run_agent_eval.format_row(row, i, len(golden))
                     checks = {key: row[key] for key in ("tools", "tool_ok", "tool_ok_model", "n_model_calls", "article_hit",
-                                                        "grounded", "unsupported_articles", "leak", "lang_ok", "error")}
+                                                        "grounded", "unsupported_articles", "leak", "lang_ok", "facts_ok", "facts_missing", "error")}
                 else:
                     row = run_eval.eval_one(g, chunks, vectors, k, rerank, False, judge_fn)
                     text = run_eval.format_row(row, i, len(golden))

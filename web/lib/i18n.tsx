@@ -185,6 +185,7 @@ const dict = {
   s_first: { ja: "先頭 {n} 題", zh: "前 {n} 题", en: "first {n}" },
   s_nojudge: { ja: "採点なし", zh: "不打分", en: "no scoring" },
   r_acc: { ja: "正答率", zh: "正答率", en: "Accuracy" },
+  r_facts: { ja: "数字", zh: "关键数字", en: "Facts" },
   r_grounded: { ja: "依拠", zh: "依据性", en: "Grounded" },
   loadRunsError: { ja: "評価記録を読み込めません", zh: "无法读取评测记录", en: "Cannot load past runs" },
 } satisfies Record<string, Record<Lang, string>>;

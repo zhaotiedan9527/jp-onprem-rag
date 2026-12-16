@@ -28,6 +28,10 @@ SYSTEM = """あなたは「さくらテック株式会社」の社内アシス�
 5. 回答の末尾に根拠を括弧で示す。条文は「第23条」、データは「人事データ：年休残日数」のように書き、ツール名（get_my_… など）は書かない。
 6. 質問と同じ言語で答える（日本語の質問には日本語、中国語の質問には中国語、英語の質問には英語）。"""
 
+# v2 で追加（4B が付与日数表から自分で計算して「14日」と答えた／入社日を作った問題への対策）
+SYSTEM_V2_RULE = """
+7. 残日数・付与日数・日付・回数などの数字は、人事データ（ツールの結果）に書いてある値をそのまま使う。就業規則の付与日数表から自分で計算し直さない。データにない値（入社日など）を作らない。"""
+
 TOOLS = [
     {"type": "function", "function": {
         "name": "search_rules",
@@ -76,6 +80,42 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
 PREFETCH_MODES = ("all", "rules", "none")
 
 
+PROMPT_VERSIONS = ("v1", "v2")
+
+
+def prompt_version() -> str:
+    """提示词版本（调优前后对比用）。v1 = 调优前；v2（默认）= 数字照抄人事数据 + 条文在前、数据在后 + 最后附「数据要点」"""
+    v = os.getenv("AGENT_PROMPT", "v2")
+    return v if v in PROMPT_VERSIONS else "v2"
+
+
+def _key_facts(results: dict) -> str:
+    """把预取到的本人数据里的关键数字，用代码整理成几行，放在离生成最近的位置。
+    小模型会被前面很长的条文（付与日数表）带偏，自己去算；把答案需要的数字直接摆在眼前，它就会照抄。"""
+    lines = []
+    try:
+        p = json.loads(results.get("get_my_profile", "{}"))
+        if p:
+            lines.append(f"入社日 {p['入社日']}・勤続 {p['勤続']}・週所定労働日数 {p['週所定労働日数']}日")
+        b = json.loads(results.get("get_my_leave_balance", "{}"))
+        if b:
+            lines.append(f"年休の残日数合計 {b['残日数合計']}日（" + "、".join(
+                f"{g['付与日']}付与分の残り{g['残日数']}日・時効{g['時効']}" for g in b["有効な付与"]) + "）"
+                if b["有効な付与"] else "年休の残日数合計 0日（まだ付与されていない）")
+            lines.append(f"次回付与 {b['次回付与日']} に {b['次回付与日数（予定）']}日（予定、出勤率8割以上が条件）")
+            o = b.get("年5日取得義務")
+            lines.append(f"年5日取得義務：{o['対象付与日']}付与分、期限 {o['期限']}、期間内の取得 {o['期間内の取得日数']}日、あと {o['あと必要な日数']}日"
+                         if o else "年5日取得義務：現在は対象外（10日以上の付与がない）")
+        h = json.loads(results.get("get_my_leave_history", "{}"))
+        if h:
+            lines.append(f"{h['対象年']}年の取得 {h['取得回数']}回・合計 {h['取得日数合計']}日")
+    except (KeyError, TypeError, ValueError):
+        return ""
+    if not lines:
+        return ""
+    return ("【本人データの要点】数字は次の値をそのまま使うこと。付与日数表から計算し直さない。\n- " + "\n- ".join(lines))
+
+
 def default_prefetch() -> str:
     v = os.getenv("AGENT_PREFETCH", "all")
     v = {"1": "all", "0": "none"}.get(v, v)
@@ -107,7 +147,9 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     """一边执行一边 yield 事件，给 API 做流式输出：
     ("tool", {...}) 调用了哪个工具（pre=True 是服务器预取的，False 是模型自己调用的） / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
     me = hr.get_profile(employee_no)
-    messages = [{"role": "system", "content": SYSTEM.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
+    pv = prompt_version()
+    system = SYSTEM + (SYSTEM_V2_RULE if pv == "v2" else "")
+    messages = [{"role": "system", "content": system.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
                 {"role": "user", "content": question}]
     cites: list[dict] = []
 
@@ -122,8 +164,10 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     mode = prefetch or default_prefetch()  # 请求里指定了（网页上切换）就用请求的，否则用 .env 的 AGENT_PREFETCH
     pre = [("search_rules", {"query": question})] if mode in ("all", "rules") else []
     if mode == "all":
-        pre = [("get_my_profile", {}), ("get_my_leave_balance", {}),
-               ("get_my_leave_history", {"year": hr.today().year})] + pre
+        data = [("get_my_profile", {}), ("get_my_leave_balance", {}), ("get_my_leave_history", {"year": hr.today().year})]
+        # v2：条文在前、本人数据在后（离生成更近的数据更容易被照抄）
+        pre = pre + data if pv == "v2" else data + pre
+    results: dict[str, str] = {}
     if pre:
         messages.append({"role": "assistant", "content": None, "tool_calls": [
             {"id": f"pre_{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a, ensure_ascii=False)}}
@@ -136,8 +180,12 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
         print(f"[agent] {employee_no} pre {n}({a}) → {result[:80]!r}")
         yield ("tool", {"name": n, "label": TOOL_LABELS.get(n, n), "args": a, "pre": True})
         messages.append({"role": "tool", "tool_call_id": f"pre_{i}", "content": result})
+        results[n] = result
     # 放在最后（离生成最近），小模型才会遵守
-    messages.append({"role": "user", "content": _answer_lang_note(question)})
+    note = _answer_lang_note(question)
+    if pv == "v2" and (facts := _key_facts(results)):
+        note = facts + "\n\n" + note
+    messages.append({"role": "user", "content": note})
 
     for step in range(MAX_STEPS):
         last = step == MAX_STEPS - 1

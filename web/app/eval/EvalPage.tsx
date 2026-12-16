@@ -49,6 +49,7 @@ function Badge({ s }: { s: EvalStatus }) {
 function settingsText(t: T, r: EvalRun) {
   const p = r.params;
   const parts = [shortModel(p.model, p.label, p.backend)];
+  if (r.kind === "agent" && p.prompt) parts.push(`prompt ${p.prompt}`);
   if (r.kind === "agent") parts.push(t("s_prefetch", { m: p.prefetch === "matrix" ? t("s_matrix") : (p.prefetch ?? "") }));
   else parts.push(`K=${p.k}${p.rerank ? ` · Rerank ${p.rerank}→${p.k}` : ""}`);
   if (p.limit) parts.push(t("s_first", { n: p.limit }));
@@ -61,7 +62,7 @@ function resultText(t: T, r: EvalRun) {
   if (r.kind === "rag") return m.n ? `${t("r_acc")} ${pct(m.accuracy)} · Recall ${pct(m.recall)}` : "—";
   if (!m.by_mode) return "—";
   return Object.entries(m.by_mode)
-    .map(([mode, s]) => `${mode}: ${t("r_acc")} ${pct(s.accuracy)} · ${t("r_grounded")} ${pct(s.grounded)}`)
+    .map(([mode, s]) => `${mode}: ${t("r_acc")} ${pct(s.accuracy)} · ${t("r_facts")} ${pct(s.facts_ok)} · ${t("r_grounded")} ${pct(s.grounded)}`)
     .join(" / ");
 }
 

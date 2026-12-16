@@ -149,6 +149,7 @@ export type ModeStats = {
   n: number;
   tool_ok: number | null;
   tool_ok_model: number | null;
+  facts_ok?: number | null;
   article_hit: number | null;
   grounded: number | null;
   lang_ok: number | null;
@@ -159,7 +160,7 @@ export type EvalRun = {
   id: number;
   kind: "rag" | "agent";
   dataset: string;
-  params: { model?: string; label?: string; backend?: string; judge?: string | null; limit?: number | null; questions?: number; prefetch?: string; k?: number; rerank?: number };
+  params: { model?: string; label?: string; backend?: string; judge?: string | null; limit?: number | null; questions?: number; prefetch?: string; prompt?: string; k?: number; rerank?: number };
   status: EvalStatus;
   total: number;
   done_count: number;

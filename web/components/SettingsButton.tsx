@@ -5,7 +5,7 @@ import ModelSettings from "@/components/ModelSettings";
 import { useAuth } from "@/lib/auth";
 import { LANGS, setLang, useI18n } from "@/lib/i18n";
 
-// 右下角的设置按钮（齿轮）。点开后可以切换界面语言
+// 设置按钮（齿轮）：电脑在右下角；手机、平板在右上角（右下角会挡住发送按钮）。点开后可以切换界面语言
 export default function SettingsButton() {
   const { lang, t } = useI18n();
   const { isAdmin } = useAuth();
@@ -28,9 +28,9 @@ export default function SettingsButton() {
   }, [open]);
 
   return (
-    <div ref={ref} className="fixed right-4 bottom-4 z-50">
+    <div ref={ref} className="fixed top-2.5 right-3 z-50 lg:top-auto lg:right-4 lg:bottom-4">
       {open && (
-        <div className="absolute right-0 bottom-12 max-h-[80vh] w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg">
+        <div className="absolute top-11 right-0 max-h-[calc(100dvh-4rem)] w-[calc(100vw-1.5rem)] max-w-72 overflow-y-auto lg:top-auto lg:bottom-12 lg:max-h-[80vh] lg:w-72 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg">
           <p className="font-semibold">{t("settings")}</p>
           <p className="mt-3 text-xs text-slate-500">{t("language")}</p>
           <div className="mt-1 flex gap-1 rounded-lg bg-slate-100 p-1">
@@ -54,7 +54,7 @@ export default function SettingsButton() {
         title={t("settings")}
         aria-label={t("settings")}
         aria-expanded={open}
-        className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-md transition ${
+        className={`flex h-9 w-9 items-center lg:h-10 lg:w-10 justify-center rounded-full border shadow-md transition ${
           open ? "border-indigo-300 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:text-indigo-600"
         }`}
       >

@@ -215,20 +215,30 @@ export default function EvalPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
+      <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white py-2 pr-14 pl-3 md:gap-4 md:pl-6 lg:py-3 lg:pr-6">
         <NavTabs />
-        <p className="ml-auto text-sm text-slate-500">
-          {t("model")} <span className="font-medium text-slate-700" title={model}>{shortModel(model, modelLabel)}</span>
+        {/* 手机：顶栏放不下，模型名放到下面「評価を実行」的标题旁 */}
+        <p className="ml-auto hidden text-sm whitespace-nowrap text-slate-500 sm:block">
+          {t("model")}{" "}
+          <span className="font-medium text-slate-700" title={model}>{shortModel(model, modelLabel)}</span>
         </p>
-        <UserBadge />
+        <div className="ml-auto sm:ml-0">
+          <UserBadge />
+        </div>
       </header>
 
       {error && <div className="bg-red-50 px-6 py-2 text-sm text-red-700">{fmtError(error)}</div>}
 
-      <div className="flex min-h-0 flex-1">
+      {/* 手机：设置在上、结果在下，整页一起滚动；电脑：左右两栏各自滚动 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
         {/* ---------- 左：设置 ---------- */}
-        <aside className="w-72 shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-5 text-sm">
-          <h2 className="font-semibold">{t("runEval")}</h2>
+        <aside className="w-full shrink-0 border-b border-slate-200 bg-white p-4 text-sm md:w-72 md:overflow-y-auto md:border-r md:border-b-0 md:p-5">
+          <h2 className="flex items-baseline font-semibold">
+            {t("runEval")}
+            <span className="ml-auto text-xs font-normal text-slate-500 sm:hidden">
+              {t("model")} <span className="font-medium text-slate-700">{shortModel(model, modelLabel)}</span>
+            </span>
+          </h2>
           <p className="mt-1 text-xs text-slate-500">{t("runEvalHint")}</p>
 
           <label className="mt-4 block text-xs text-slate-500">{t("dataset")}</label>
@@ -284,7 +294,7 @@ export default function EvalPage() {
         </aside>
 
         {/* ---------- 中：进度 / 日志 / 汇总，下：历次记录 ---------- */}
-        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6">
+        <main className="flex min-w-0 flex-1 flex-col p-3 md:overflow-y-auto md:p-6">
           {viewing ? (
             <section className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-center gap-3">

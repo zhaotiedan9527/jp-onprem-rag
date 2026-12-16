@@ -70,6 +70,7 @@ const dict = {
     zh: "⚠ .env 里没有 VLLM_API_KEY（连接 Pod 需要）",
     en: "⚠ VLLM_API_KEY is not set in .env (needed for the pod)",
   },
+  history: { ja: "履歴", zh: "历史记录", en: "History" },
   rerankHint: { ja: "検索 15 件 → 上位 3 件に絞る", zh: "检索 15 段 → 精排取前 3 段", en: "Retrieve 15 → rerank to top 3" },
   rerankPodOnly: { ja: "RunPod 使用時のみ", zh: "仅在使用 RunPod 时可用", en: "Only with RunPod" },
   modelNote: {

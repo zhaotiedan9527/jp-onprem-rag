@@ -108,6 +108,10 @@ export default function ChatPage() {
   const historyAs = isAdmin && actAs ? actAs : undefined; // admin 切换员工时看那个员工的历史
   // 右侧「依据条文」抽屉：开 / 关记在浏览器里（页面只在登录后的浏览器里渲染，可以直接读 localStorage）
   const [citesOpen, setCitesOpen] = useState(() => window.localStorage.getItem("cites-open") !== "0");
+  // 手机用：左侧历史抽屉、顶栏的测试设置、底部弹出的依据条文
+  const [histOpen, setHistOpen] = useState(false);
+  const [ctlOpen, setCtlOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -227,21 +231,80 @@ export default function ChatPage() {
 
   const panel = selected !== null ? msgs[selected] : undefined;
 
+  // 依据条文的列表（电脑的右侧抽屉和手机的底部弹窗共用）
+  const citeList = (prefix: string) => (
+    <>
+            {!panel?.citations && <p className="mt-3 text-sm text-slate-400">{t("citedEmpty")}</p>}
+            <div className="mt-3 flex flex-col gap-3">
+              {panel?.citations?.map((c, j) => (
+                <div
+                  key={j}
+                  id={`${prefix}-${j}`}
+                  className={`rounded-lg border p-3 text-sm ${focusCite === j ? "border-indigo-400 bg-indigo-50" : "border-slate-200"}`}
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-medium">
+                      [{j + 1}] {c.title}
+                    </span>
+                    <span className="shrink-0 text-xs text-slate-400">p.{c.page}</span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
+                    <span className="truncate">{c.source}</span>
+                    <span className="ml-auto">{t("relevance")} {c.score.toFixed(2)}</span>
+                  </div>
+                  <p className="mt-2 leading-relaxed whitespace-pre-wrap text-slate-600">{c.text}…</p>
+                </div>
+              ))}
+            </div>
+    </>
+  );
+
   return (
     <div className="flex h-full flex-col">
       {/* ---------- 顶栏 ---------- */}
-      <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
+      {/* 手机・平板：一行放 [历史] 規 [タブ] … [用户]，admin 的测试设置折叠到第二行 */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-white py-2 pr-14 pl-3 md:pl-6 lg:gap-4 lg:py-3 lg:pr-6">
+        {historyOk && (
+          <button
+            onClick={() => setHistOpen(true)}
+            aria-label={t("history")}
+            title={t("history")}
+            className="-ml-1 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 md:hidden"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="h-5 w-5">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+        )}
         <NavTabs />
-        <div className="ml-auto flex flex-wrap items-center gap-4 text-sm">
-          {isAdmin && (
-          <>
+        <div className="ml-auto lg:order-last lg:ml-0">
+          <UserBadge />
+        </div>
+        {isAdmin && (
+          <button
+            onClick={() => setCtlOpen((o) => !o)}
+            aria-expanded={ctlOpen}
+            className="flex w-full items-center gap-2 rounded-md bg-slate-50 px-2 py-1 text-left text-xs text-slate-600 lg:hidden"
+          >
+            <span className="text-slate-400">{t("testAs")}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">
+              {users.find((u) => u.employee_no === me)?.name ?? t("notLoggedIn")}
+              {me && ` · ${prefetch === "all" ? t("prefetchAll") : prefetch === "rules" ? t("prefetchRules") : t("prefetchNone")}`}
+            </span>
+            <span className="text-slate-400">{ctlOpen ? "▴" : "▾"}</span>
+          </button>
+        )}
+        {isAdmin && (
+        <div
+          className={`${ctlOpen ? "flex" : "hidden"} w-full flex-col gap-2 text-sm sm:flex-row sm:flex-wrap sm:items-center lg:ml-auto lg:flex lg:w-auto lg:gap-4`}
+        >
           <label className="flex items-center gap-2" title={t("loginTitle")}>
-            <span className="text-slate-500">{t("testAs")}</span>
+            <span className="w-20 shrink-0 whitespace-nowrap text-slate-500 sm:w-auto">{t("testAs")}</span>
             <select
               value={me}
               onChange={(e) => changeUser(e.target.value)}
               disabled={users.length === 0}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-40"
+              className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-40 sm:flex-none"
             >
               <option value="">{t("notLoggedIn")}</option>
               {users.map((u) => (
@@ -252,11 +315,11 @@ export default function ChatPage() {
             </select>
           </label>
           <label className="flex items-center gap-2">
-            <span className="text-slate-500">{t("document")}</span>
+            <span className="w-20 shrink-0 whitespace-nowrap text-slate-500 sm:w-auto">{t("document")}</span>
             <select
               value={source}
               onChange={(e) => setSource(e.target.value)}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1"
+              className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 sm:flex-none"
             >
               {sources.map((s) => (
                 <option key={s.source} value={s.source}>
@@ -269,22 +332,20 @@ export default function ChatPage() {
             className={`flex items-center gap-2 ${me ? "" : "opacity-40"}`}
             title={t("prefetchTitle")}
           >
-            <span className="text-slate-500">{t("prefetch")}</span>
+            <span className="w-20 shrink-0 whitespace-nowrap text-slate-500 sm:w-auto">{t("prefetch")}</span>
             <select
               value={prefetch}
               onChange={(e) => setPrefetch(e.target.value as Prefetch)}
               disabled={!me}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-60"
+              className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-60 sm:flex-none"
             >
               <option value="all">{t("prefetchAll")}</option>
               <option value="rules">{t("prefetchRules")}</option>
               <option value="none">{t("prefetchNone")}</option>
             </select>
           </label>
-          </>
-          )}
-          <UserBadge />
         </div>
+        )}
       </header>
 
       {apiError && <div className="bg-red-50 px-6 py-2 text-sm text-red-700">{fmtError(apiError)}</div>}
@@ -297,8 +358,16 @@ export default function ChatPage() {
             refreshKey={historyKey}
             activeId={activeHistory}
             disabled={busy}
-            onOpen={openHistory}
-            onNew={newChat}
+            onOpen={(id) => {
+              setHistOpen(false);
+              openHistory(id);
+            }}
+            onNew={() => {
+              setHistOpen(false);
+              newChat();
+            }}
+            open={histOpen}
+            onClose={() => setHistOpen(false)}
             onDeleted={(id) => {
               if (id === "all" || id === activeHistory) newChat();
             }}
@@ -307,9 +376,9 @@ export default function ChatPage() {
 
         {/* ---------- 中：对话 ---------- */}
         <main className="flex min-w-0 flex-1 flex-col">
-          <div className="flex-1 overflow-y-auto px-6 py-6">
+          <div className="flex-1 overflow-y-auto px-3 py-4 md:px-6 md:py-6">
             {msgs.length === 0 && (
-              <div className="mx-auto mt-16 max-w-xl text-center">
+              <div className="mx-auto mt-6 max-w-xl text-center md:mt-16">
                 <p className="text-lg font-medium">
                   {me ? t("emptyTitleMe") : t("emptyTitle")}
                 </p>
@@ -332,14 +401,14 @@ export default function ChatPage() {
             <div className="mx-auto flex max-w-3xl flex-col gap-4">
               {msgs.map((m, i) =>
                 m.role === "user" ? (
-                  <div key={i} className="max-w-[80%] self-end rounded-2xl rounded-br-sm bg-indigo-600 px-4 py-2 text-white whitespace-pre-wrap">
+                  <div key={i} className="max-w-[88%] self-end rounded-2xl md:max-w-[80%] rounded-br-sm bg-indigo-600 px-4 py-2 text-white whitespace-pre-wrap">
                     {m.text}
                   </div>
                 ) : (
                   <div
                     key={i}
                     onClick={() => setSelected(i)}
-                    className={`max-w-[90%] cursor-pointer self-start rounded-2xl rounded-bl-sm border bg-white px-4 py-3 shadow-sm ${
+                    className={`max-w-full cursor-pointer self-start md:max-w-[90%] rounded-2xl rounded-bl-sm border bg-white px-4 py-3 shadow-sm ${
                       selected === i ? "border-indigo-300" : "border-slate-200"
                     }`}
                   >
@@ -371,8 +440,12 @@ export default function ChatPage() {
                               e.stopPropagation();
                               setSelected(i);
                               setFocusCite(j);
-                              toggleCites(true);
-                              setTimeout(() => document.getElementById(`cite-${j}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
+                              // 电脑：打开右侧抽屉；手机（窄屏没有右侧栏）：从底部弹出
+                              const wide = window.matchMedia("(min-width: 1024px)").matches;
+                              if (wide) toggleCites(true);
+                              else setSheetOpen(true);
+                              const id = wide ? `cite-${j}` : `mcite-${j}`;
+                              setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
                             }}
                             className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 hover:bg-indigo-100"
                           >
@@ -400,7 +473,7 @@ export default function ChatPage() {
           </div>
 
           {/* ---------- 输入框 ---------- */}
-          <div className="border-t border-slate-200 bg-white px-6 py-3">
+          <div className="border-t border-slate-200 bg-white px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:px-6 md:py-3">
             <div className="mx-auto flex max-w-3xl items-end gap-2">
               <textarea
                 value={input}
@@ -413,6 +486,7 @@ export default function ChatPage() {
                   }
                 }}
                 rows={2}
+                enterKeyHint="send"
                 placeholder={t("inputPlaceholder")}
                 className="flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-400 focus:outline-none"
               />
@@ -456,28 +530,7 @@ export default function ChatPage() {
                 </button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16">
-            {!panel?.citations && <p className="mt-3 text-sm text-slate-400">{t("citedEmpty")}</p>}
-            <div className="mt-3 flex flex-col gap-3">
-              {panel?.citations?.map((c, j) => (
-                <div
-                  key={j}
-                  id={`cite-${j}`}
-                  className={`rounded-lg border p-3 text-sm ${focusCite === j ? "border-indigo-400 bg-indigo-50" : "border-slate-200"}`}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-medium">
-                      [{j + 1}] {c.title}
-                    </span>
-                    <span className="shrink-0 text-xs text-slate-400">p.{c.page}</span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
-                    <span className="truncate">{c.source}</span>
-                    <span className="ml-auto">{t("relevance")} {c.score.toFixed(2)}</span>
-                  </div>
-                  <p className="mt-2 leading-relaxed whitespace-pre-wrap text-slate-600">{c.text}…</p>
-                </div>
-              ))}
-            </div>
+                {citeList("cite")}
               </div>
             </>
           ) : (
@@ -496,6 +549,27 @@ export default function ChatPage() {
           )}
         </aside>
       </div>
+
+      {/* ---------- 手机：依据条文从底部弹出 ---------- */}
+      {sheetOpen && (
+        <div className="fixed inset-0 z-40 flex flex-col justify-end bg-black/30 lg:hidden" onClick={() => setSheetOpen(false)}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[75dvh] flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <h2 className="text-sm font-semibold text-slate-600">
+                {t("citedArticles")}
+                {panel?.citations?.length ? <span className="ml-1.5 text-slate-400">{panel.citations.length}</span> : null}
+              </h2>
+              <button onClick={() => setSheetOpen(false)} aria-label={t("collapse")} className="rounded-md px-2 text-lg text-slate-400 hover:bg-slate-100">
+                ×
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">{citeList("mcite")}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

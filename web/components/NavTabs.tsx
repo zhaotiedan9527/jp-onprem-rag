@@ -13,12 +13,13 @@ export default function NavTabs() {
   // 「評価」只有 admin 能看到
   const tabs = [{ href: "/", label: t("navChat") }, ...(isAdmin ? [{ href: "/eval", label: t("navEval") }] : [])];
   return (
-    <div className="flex items-center gap-4">
-      <div className="flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">規</div>
-        <div>
+    <div className="flex items-center gap-2 md:gap-4">
+      <div className="flex items-center gap-2" title={t("appTitle")}>
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">規</div>
+        {/* 手机上只留「規」图标，省地方 */}
+        <div className="hidden sm:block">
           <h1 className="text-base font-semibold leading-tight">{t("appTitle")}</h1>
-          <p className="text-xs text-slate-500">{t("appSubtitle")}</p>
+          <p className="hidden text-xs text-slate-500 2xl:block">{t("appSubtitle")}</p>
         </div>
       </div>
       <nav className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
@@ -28,7 +29,7 @@ export default function NavTabs() {
             <Link
               key={t.href}
               href={t.href}
-              className={`rounded-md px-3 py-1 ${active ? "bg-white font-medium text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              className={`rounded-md px-2.5 py-1 whitespace-nowrap md:px-3 ${active ? "bg-white font-medium text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
             >
               {t.label}
             </Link>

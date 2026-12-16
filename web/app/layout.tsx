@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import SettingsButton from "@/components/SettingsButton";
+import { AuthGate, AuthProvider } from "@/lib/auth";
 import { I18nProvider } from "@/lib/i18n";
 
 export const metadata: Metadata = {
@@ -13,8 +14,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="ja" className="h-full antialiased">
       <body className="h-full">
         <I18nProvider>
-          {children}
-          <SettingsButton />
+          <AuthProvider>
+            <AuthGate>{children}</AuthGate>
+            <SettingsButton />
+          </AuthProvider>
         </I18nProvider>
       </body>
     </html>

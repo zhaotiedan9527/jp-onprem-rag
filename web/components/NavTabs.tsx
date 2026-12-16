@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 // 顶栏左侧：Logo + 「チャット / 評価」切换（两个页面共用）
 export default function NavTabs() {
   const path = usePathname();
   const { t } = useI18n();
-  const tabs = [
-    { href: "/", label: t("navChat") },
-    { href: "/eval", label: t("navEval") },
-  ];
+  const { isAdmin } = useAuth();
+  // 「評価」只有 admin 能看到
+  const tabs = [{ href: "/", label: t("navChat") }, ...(isAdmin ? [{ href: "/eval", label: t("navEval") }] : [])];
   return (
     <div className="flex items-center gap-4">
       <div className="flex items-center gap-2">

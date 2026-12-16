@@ -14,7 +14,7 @@ import re
 from collections.abc import Iterator
 
 from rag import config, hr
-from rag.ask import _llm, _no_think, retrieve
+from rag.ask import _no_think, llm_client, retrieve
 
 MAX_STEPS = 5
 
@@ -141,9 +141,9 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
 
     for step in range(MAX_STEPS):
         last = step == MAX_STEPS - 1
-        kw = dict(model=config.LLM_MODEL, messages=messages, temperature=0.1, max_tokens=2048, stream=True,
+        kw = dict(model=config.current()["model"], messages=messages, temperature=0.1, max_tokens=2048, stream=True,
                   tools=None if last else TOOLS, **_no_think())
-        stream = _llm.chat.completions.create(**kw)
+        stream = llm_client().chat.completions.create(**kw)
         text, calls = "", {}  # calls: index → {id, name, arguments}（流式时工具调用是分片到达的，要拼起来）
         for ev in stream:
             if not ev.choices:

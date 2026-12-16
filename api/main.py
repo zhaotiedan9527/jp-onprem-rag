@@ -12,11 +12,12 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from api.auth import JWT_EPHEMERAL, User, current_user, login, require_admin
 from eval import jobs
 from rag import agent, appdb, config, hr, rerank, store
 from rag.ask import answer, chat_stream, messages_for, retrieve
@@ -27,8 +28,13 @@ INDEX: dict = {}  # 启动时把索引读进内存，之后每次请求直接用
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     INDEX["chunks"], INDEX["vectors"] = store.load()
-    print(f"[api] 索引已加载：{len(INDEX['chunks'])} 块，LLM={config.LLM_MODEL}")
+    if JWT_EPHEMERAL:
+        print("[api] JWT_SECRET 未设置：使用临时密钥（API 重启后需要重新登录）。在 .env 里设置后就不会这样")
+    print(f"[api] 索引已加载：{len(INDEX['chunks'])} 块，LLM={config.current()['model']}")
     try:
+        if (m := appdb.get_setting("llm")) and m.get("backend"):  # 网页上保存的模型设置
+            config.set_backend(m["backend"], m.get("pod_id", ""))
+        print(f"[api] 回答モデル：{config.current()['backend']} {config.current()['model']}")
         if n := appdb.fail_stale_runs():
             print(f"[api] 上次没跑完的评测 {n} 件 → 标记为 failed")
     except Exception as e:  # 没建 app 表也能启动，只是历史记录和评测不可用
@@ -54,7 +60,7 @@ class AskRequest(BaseModel):
                                examples=["モデル就業規則.pdf"])
     k: int = Field(config.TOP_K, ge=1, le=10, description="交给大模型的条文块数")
     rerank: int = Field(0, ge=0, le=50, description="先检索 N 块再用 reranker 选出 k 块；0 = 不用")
-    user_no: str | None = Field(None, description="保存历史记录用的用户（未登录 = guest）")
+    act_as: str | None = Field(None, description="admin 用：以哪个员工的身份（只影响历史记录归属）")
 
 
 class Citation(BaseModel):
@@ -72,10 +78,40 @@ class AskResponse(BaseModel):
 
 
 # ---------- 接口 ----------
-@app.get("/health", summary="健康检查")
+@app.get("/health", summary="健康检查（不需要登录）")
 def health():
-    return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": config.LLM_MODEL,
+    m = config.current()
+    return {"status": "ok", "chunks": len(INDEX.get("chunks", [])), "llm": m["model"], "backend": m["backend"],
             "reranker": rerank.available(), "prefetch": agent.default_prefetch(), "history": appdb.available()}
+
+
+# ---------------- 登录 ----------------
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+@app.post("/auth/login", summary="登录：用户名 + 密码 → token")
+def auth_login(req: LoginRequest):
+    try:
+        token, u = login(req.username, req.password)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(503, f"アカウント用データベースに接続できません（db/init/04_auth.sql を実行しましたか？）：{e}")
+    return {"token": token, "user": u}
+
+
+@app.get("/auth/me", summary="现在登录的是谁")
+def auth_me(u: User = Depends(current_user)):
+    return u
+
+
+def _history_key(u: User, act_as: str | None) -> str:
+    """历史记录归属：普通用户 = 自己的员工号；admin = 切换到的测试员工，没切换就是 admin 自己"""
+    if u.role == "admin":
+        return act_as or u.username
+    return u.employee_no or u.username
 
 
 @app.get("/sources", summary="可检索的文档列表")
@@ -97,7 +133,7 @@ def _citation(h: dict) -> Citation:
 
 
 @app.post("/ask", response_model=AskResponse, summary="提问：检索 → 生成，返回回答和出处")
-def ask(req: AskRequest):
+def ask(req: AskRequest, u: User = Depends(current_user)):
     _check(req)
     t0 = time.time()
     res = answer(req.question, INDEX["chunks"], INDEX["vectors"], k=req.k, source=req.source, rerank_n=req.rerank)
@@ -114,7 +150,7 @@ def _save_history(user_no, mode, question, answer_text, cites, tools, settings, 
     if not answer_text:
         return None
     try:
-        settings = {**settings, "model": config.LLM_MODEL}
+        settings = {**settings, "model": config.current()["model"]}
         return appdb.save_chat(user_no, mode, question, answer_text, cites, tools, settings, timing["total"])
     except Exception as e:
         print(f"[api] 历史记录保存失败：{e}")
@@ -127,7 +163,7 @@ def _sse(event: str, data) -> str:
 
 
 @app.post("/ask/stream", summary="提问（流式）：先返回出处，再一段一段返回回答（SSE）")
-def ask_stream(req: AskRequest):
+def ask_stream(req: AskRequest, u: User = Depends(current_user)):
     """返回 text/event-stream，事件顺序：
     citations（引用的条文）→ token × N（回答的一小段）→ done（耗时）。出错时发 error。"""
     _check(req)
@@ -145,7 +181,7 @@ def ask_stream(req: AskRequest):
                 yield _sse(kind, t)
             timing = {"retrieve": round(t1 - t0, 2), "generate": round(time.time() - t1, 2), "total": round(time.time() - t0, 2)}
             yield _sse("done", timing)
-            if saved := _save_history(req.user_no or "guest", "ask", req.question, text, cites, [],
+            if saved := _save_history(_history_key(u, req.act_as), "ask", req.question, text, cites, [],
                                       {"source": req.source, "k": req.k, "rerank": req.rerank}, timing):
                 yield _sse("saved", saved)
         except Exception as e:  # 流已经开始后不能再改 HTTP 状态码，只能用事件告诉前端
@@ -158,14 +194,15 @@ def ask_stream(req: AskRequest):
 # ---------------- Agent：规则 + 人事数据库 ----------------
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=1000, examples=["私の年休はあと何日残っていますか？"])
-    employee_no: str = Field(..., description="登录用户的社员番号（演示用；正式系统由登录认证决定）", examples=["E1001"])
+    employee_no: str | None = Field(None, description="admin 用：以哪个员工的身份测试。普通用户填了也无效（由登录账号决定）",
+                                    examples=["E1001"])
     source: str | None = Field("モデル就業規則.pdf", description="查规则时用哪份文档")
     prefetch: Literal["all", "rules", "none"] | None = Field(
         None, description="预取模式：all=本人数据+条文都先查好（小模型）/ rules=只强制检索条文（大模型推荐）/ none=全交给模型。不填=服务器默认（AGENT_PREFETCH）")
 
 
-@app.get("/users", summary="演示用：可选的登录用户（虚构员工）")
-def users():
+@app.get("/users", summary="admin 用：可以切换的测试员工（虚构）")
+def users(_: User = Depends(require_admin)):
     try:
         return hr.list_employees()
     except Exception as e:
@@ -173,8 +210,13 @@ def users():
 
 
 @app.post("/chat/stream", summary="Agent（流式）：模型自己决定查规则还是查本人数据，再回答")
-def chat_stream_api(req: ChatRequest):
-    """事件：tool（调用了哪个工具）/ token / reset / citations / done / error"""
+def chat_stream_api(req: ChatRequest, u: User = Depends(current_user)):
+    """事件：tool（调用了哪个工具）/ token / reset / citations / done / error
+    查谁的数据由服务器决定：普通用户 = 账号绑定的员工；admin = 请求里指定的测试员工"""
+    emp = req.employee_no if u.role == "admin" else u.employee_no
+    if not emp:
+        raise HTTPException(400, "社員に紐づいていないアカウントです" if u.role != "admin" else "テストする社員を選んでください")
+    prefetch = req.prefetch if u.role == "admin" else None  # 预取模式只有 admin 能改
     if req.source and req.source not in {c["source"] for c in INDEX["chunks"]}:
         raise HTTPException(404, f"没有这份文档：{req.source}")
 
@@ -182,7 +224,7 @@ def chat_stream_api(req: ChatRequest):
         t0 = time.time()
         text, cites, tools = "", [], []
         try:
-            for kind, data in agent.run(req.question, req.employee_no, INDEX["chunks"], INDEX["vectors"], req.source, req.prefetch):
+            for kind, data in agent.run(req.question, emp, INDEX["chunks"], INDEX["vectors"], req.source, prefetch):
                 if kind == "citations":
                     data = cites = [_citation(h).model_dump() for h in data]
                 elif kind == "tool":
@@ -194,8 +236,8 @@ def chat_stream_api(req: ChatRequest):
                 yield _sse(kind, data)
             timing = {"retrieve": 0, "generate": round(time.time() - t0, 2), "total": round(time.time() - t0, 2)}
             yield _sse("done", timing)
-            if saved := _save_history(req.employee_no, "agent", req.question, text, cites, tools,
-                                      {"source": req.source, "prefetch": req.prefetch or agent.default_prefetch()}, timing):
+            if saved := _save_history(emp, "agent", req.question, text, cites, tools,
+                                      {"source": req.source, "prefetch": prefetch or agent.default_prefetch()}, timing):
                 yield _sse("saved", saved)
         except Exception as e:
             yield _sse("error", str(e))
@@ -205,7 +247,7 @@ def chat_stream_api(req: ChatRequest):
 
 
 # ---------------- 聊天历史（app.chat_history） ----------------
-# 演示阶段用 user 参数指定是谁的历史；以后做了登录（JWT），改成从登录信息里取，不再让前端指定。
+# 是谁的历史由登录信息决定；admin 可以用 as=E1001 查看切换到的测试员工的历史。
 def _app_db(f, *a):
     try:
         return f(*a)
@@ -214,28 +256,29 @@ def _app_db(f, *a):
 
 
 @app.get("/history", summary="历史记录一览（新的在前），q=关键词搜索")
-def history_list(user: str = Query("guest"), q: str | None = Query(None, max_length=200), limit: int = Query(100, le=500)):
-    return _app_db(appdb.list_chats, user, q or None, limit)
+def history_list(q: str | None = Query(None, max_length=200), limit: int = Query(100, le=500),
+                 as_: str | None = Query(None, alias="as"), u: User = Depends(current_user)):
+    return _app_db(appdb.list_chats, _history_key(u, as_), q or None, limit)
 
 
 @app.get("/history/{chat_id}", summary="一条历史记录的详细（回答、引用、工具）")
-def history_get(chat_id: int, user: str = Query("guest")):
-    r = _app_db(appdb.get_chat, user, chat_id)
+def history_get(chat_id: int, as_: str | None = Query(None, alias="as"), u: User = Depends(current_user)):
+    r = _app_db(appdb.get_chat, _history_key(u, as_), chat_id)
     if not r:
         raise HTTPException(404, "履歴が見つかりません")
     return r
 
 
 @app.delete("/history/{chat_id}", summary="删除一条历史记录")
-def history_delete(chat_id: int, user: str = Query("guest")):
-    if not _app_db(appdb.delete_chat, user, chat_id):
+def history_delete(chat_id: int, as_: str | None = Query(None, alias="as"), u: User = Depends(current_user)):
+    if not _app_db(appdb.delete_chat, _history_key(u, as_), chat_id):
         raise HTTPException(404, "履歴が見つかりません")
     return {"deleted": chat_id}
 
 
 @app.delete("/history", summary="清空这个用户的全部历史记录")
-def history_clear(user: str = Query("guest")):
-    return {"deleted": _app_db(appdb.clear_chats, user)}
+def history_clear(as_: str | None = Query(None, alias="as"), u: User = Depends(current_user)):
+    return {"deleted": _app_db(appdb.clear_chats, _history_key(u, as_))}
 
 
 # ---------------- 一键评测（后台任务，eval/jobs.py） ----------------
@@ -249,12 +292,12 @@ class EvalRequest(BaseModel):
 
 
 @app.get("/eval/datasets", summary="可用的评测集")
-def eval_datasets():
+def eval_datasets(_: User = Depends(require_admin)):
     return jobs.datasets()
 
 
 @app.post("/eval/runs", summary="开始一次评测（后台运行，马上返回 id）")
-def eval_start(req: EvalRequest):
+def eval_start(req: EvalRequest, _: User = Depends(require_admin)):
     ds = {d["name"]: d for d in jobs.datasets()}.get(req.dataset)
     if not ds:
         raise HTTPException(404, f"评测集不存在：{req.dataset}")
@@ -271,12 +314,12 @@ def eval_start(req: EvalRequest):
 
 
 @app.get("/eval/runs", summary="评测记录一览（新的在前）")
-def eval_runs(limit: int = Query(50, le=200)):
+def eval_runs(limit: int = Query(50, le=200), _: User = Depends(require_admin)):
     return _app_db(appdb.list_runs, limit)
 
 
 @app.get("/eval/runs/{run_id}", summary="一次评测的详细（汇总表 + 每题结果）")
-def eval_run(run_id: int):
+def eval_run(run_id: int, _: User = Depends(require_admin)):
     r = _app_db(appdb.get_run, run_id)
     if not r:
         raise HTTPException(404, "評価が見つかりません")
@@ -285,7 +328,7 @@ def eval_run(run_id: int):
 
 
 @app.get("/eval/runs/{run_id}/log", summary="运行日志（offset 之后的新行）+ 进度。网页每秒来取一次")
-def eval_log(run_id: int, offset: int = Query(0, ge=0)):
+def eval_log(run_id: int, offset: int = Query(0, ge=0), _: User = Depends(require_admin)):
     r = _app_db(appdb.get_run, run_id)
     if not r:
         raise HTTPException(404, "評価が見つかりません")
@@ -295,14 +338,14 @@ def eval_log(run_id: int, offset: int = Query(0, ge=0)):
 
 
 @app.post("/eval/runs/{run_id}/cancel", summary="中止正在运行的评测（当前这题跑完后停止）")
-def eval_cancel(run_id: int):
+def eval_cancel(run_id: int, _: User = Depends(require_admin)):
     if not jobs.cancel(run_id):
         raise HTTPException(409, "この評価は実行中ではありません")
     return {"cancelling": run_id}
 
 
 @app.delete("/eval/runs/{run_id}", summary="删除评测记录（连同每题结果和日志文件）")
-def eval_delete(run_id: int):
+def eval_delete(run_id: int, _: User = Depends(require_admin)):
     if jobs.current_run_id() == run_id:
         raise HTTPException(409, "実行中の評価は削除できません。先に中止してください。")
     if not _app_db(appdb.delete_run, run_id):
@@ -313,7 +356,7 @@ def eval_delete(run_id: int):
 
 
 @app.get("/eval/runs/{run_id}/download", summary="下载：md=汇总表 / jsonl=每题明细 / log=运行日志")
-def eval_download(run_id: int, fmt: Literal["md", "jsonl", "log"] = "md"):
+def eval_download(run_id: int, fmt: Literal["md", "jsonl", "log"] = "md", _: User = Depends(require_admin)):
     r = _app_db(appdb.get_run, run_id)
     if not r:
         raise HTTPException(404, "評価が見つかりません")
@@ -327,3 +370,59 @@ def eval_download(run_id: int, fmt: Literal["md", "jsonl", "log"] = "md"):
     media = {"md": "text/markdown", "jsonl": "application/x-ndjson", "log": "text/plain"}[fmt]
     return PlainTextResponse(body, media_type=f"{media}; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------- admin：回答模型的切换（Ollama ⇄ RunPod） ----------------
+class ModelSetting(BaseModel):
+    backend: Literal["ollama", "pod"]
+    pod_id: str = Field("", max_length=32, description="RunPod 的 Pod ID（控制台里 Pod 名字下面那串，如 hjd2kzkkrxzy2g）")
+
+
+def _model_view() -> dict:
+    m = config.current()
+    return {"backend": m["backend"], "pod_id": m["pod_id"], "model": m["model"], "base_url": m["base_url"],
+            "reranker": rerank.available(), "ollama_model": config.OLLAMA_MODEL, "pod_model": config.POD_LLM_MODEL,
+            "api_key_set": config.API_KEY not in ("", "ollama"),  # 只告诉有没有设置，不返回 Key 本身
+            "embedding": config.EMB_BASE_URL}
+
+
+@app.get("/admin/model", summary="现在的回答模型设置")
+def admin_model(_: User = Depends(require_admin)):
+    return _model_view()
+
+
+@app.put("/admin/model", summary="切换回答模型（保存到数据库，API 重启后也保持）")
+def admin_model_set(req: ModelSetting, u: User = Depends(require_admin)):
+    pod_id = req.pod_id.strip().lower()
+    try:
+        config.set_backend(req.backend, pod_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    try:
+        appdb.set_setting("llm", {"backend": req.backend, "pod_id": pod_id or config.current()["pod_id"]}, u.username)
+    except Exception as e:
+        print(f"[api] 模型设置保存失败（只在本次运行中有效）：{e}")
+    print(f"[api] {u.username} が回答モデルを切り替え：{config.current()['backend']} {config.current()['model']}")
+    return _model_view()
+
+
+@app.post("/admin/model/test", summary="连接测试：请求模型服务的 /models")
+def admin_model_test(req: ModelSetting, _: User = Depends(require_admin)):
+    import urllib.request
+
+    pod_id = req.pod_id.strip().lower()
+    if req.backend == "pod":
+        if not config.valid_pod_id(pod_id):
+            raise HTTPException(400, "Pod ID の形式が正しくありません（英小文字と数字 8〜32 文字）")
+        url = config.pod_urls(pod_id)[0]
+    else:
+        url = config.OLLAMA_BASE_URL
+    t0 = time.time()
+    try:
+        r = urllib.request.Request(f"{url}/models", headers={"Authorization": f"Bearer {config.API_KEY}",
+                                                             "User-Agent": "jp-onprem-rag/0.1"})  # RunPod 的 Cloudflare 会拦默认 UA
+        with urllib.request.urlopen(r, timeout=10) as resp:
+            models = [m["id"] for m in json.load(resp).get("data", [])]
+        return {"ok": True, "url": url, "models": models, "ms": int((time.time() - t0) * 1000)}
+    except Exception as e:
+        return {"ok": False, "url": url, "error": f"{type(e).__name__}: {e}"[:300], "ms": int((time.time() - t0) * 1000)}

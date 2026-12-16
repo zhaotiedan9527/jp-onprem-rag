@@ -107,3 +107,40 @@ def run_results(run_id: int) -> list[dict]:
 
 def delete_run(run_id: int) -> bool:
     return bool(_q("DELETE FROM app.eval_runs WHERE id = %s RETURNING id", run_id))
+
+
+# ---------------- 登录账号 ----------------
+def get_user(username: str) -> dict | None:
+    rows = _q("SELECT * FROM app.users WHERE username = %s", username)
+    return rows[0] if rows else None
+
+
+def upsert_user(username: str, password_hash: str, role: str, employee_no: str | None, display_name: str) -> int:
+    return _q("INSERT INTO app.users (username, password_hash, role, employee_no, display_name) VALUES (%s, %s, %s, %s, %s) "
+              "ON CONFLICT (username) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, "
+              "employee_no = EXCLUDED.employee_no, display_name = EXCLUDED.display_name RETURNING id",
+              username, password_hash, role, employee_no, display_name)[0]["id"]
+
+
+def touch_login(username: str):
+    _q("UPDATE app.users SET last_login_at = now() WHERE username = %s", username)
+
+
+def list_users() -> list[dict]:
+    return _iso(_q("SELECT username, role, employee_no, display_name, created_at, last_login_at FROM app.users ORDER BY id"))
+
+
+def delete_user(username: str) -> bool:
+    return bool(_q("DELETE FROM app.users WHERE username = %s RETURNING id", username))
+
+
+# ---------------- 设置 ----------------
+def get_setting(key: str):
+    rows = _q("SELECT value FROM app.settings WHERE key = %s", key)
+    return rows[0]["value"] if rows else None
+
+
+def set_setting(key: str, value, by: str | None = None):
+    _q("INSERT INTO app.settings (key, value, updated_by) VALUES (%s, %s, %s) "
+       "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by",
+       key, Jsonb(value), by)

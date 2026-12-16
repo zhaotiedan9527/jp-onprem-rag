@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ModelSettings from "@/components/ModelSettings";
+import { useAuth } from "@/lib/auth";
 import { LANGS, setLang, useI18n } from "@/lib/i18n";
 
 // 右下角的设置按钮（齿轮）。点开后可以切换界面语言
 export default function SettingsButton() {
   const { lang, t } = useI18n();
+  const { isAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -27,7 +30,7 @@ export default function SettingsButton() {
   return (
     <div ref={ref} className="fixed right-4 bottom-4 z-50">
       {open && (
-        <div className="absolute right-0 bottom-12 w-64 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg">
+        <div className="absolute right-0 bottom-12 max-h-[80vh] w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lg">
           <p className="font-semibold">{t("settings")}</p>
           <p className="mt-3 text-xs text-slate-500">{t("language")}</p>
           <div className="mt-1 flex gap-1 rounded-lg bg-slate-100 p-1">
@@ -43,6 +46,7 @@ export default function SettingsButton() {
             ))}
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">{t("languageNote")}</p>
+          {isAdmin && <ModelSettings />}
         </div>
       )}
       <button

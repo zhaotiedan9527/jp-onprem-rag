@@ -10,7 +10,16 @@ import re
 
 from rag.ask import chat
 
+from rag import config
+
 JUDGE_MODEL = os.getenv("JUDGE_MODEL")  # 不设就和回答用同一个模型
+
+
+def judge_model() -> str:
+    """JUDGE_MODEL 是给 .env 里那个后端用的；网页上切换到另一个后端后，裁判也跟着用当前模型"""
+    if JUDGE_MODEL and config.current()["backend"] == config.ENV_BACKEND:
+        return JUDGE_MODEL
+    return config.current()["model"]
 
 PROMPT = """你是严格的评分员。根据【标准答案】给【模型回答】打分：
 - 2 分：关键信息（数字、条件、例外）都正确，没有编造
@@ -31,7 +40,7 @@ PROMPT = """你是严格的评分员。根据【标准答案】给【模型回�
 
 def judge(question: str, gold: str, ans: str) -> dict:
     text, _ = chat([{"role": "user", "content": PROMPT.format(q=question, gold=gold, ans=ans)}],
-                   max_tokens=2048, model=JUDGE_MODEL)
+                   max_tokens=2048, model=judge_model())
     m = re.search(r"\{[^{}]*\}\s*$", text, re.S) or re.search(r"\{.*\}", text, re.S)
     try:
         d = json.loads(m.group(0))

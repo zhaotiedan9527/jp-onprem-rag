@@ -2,6 +2,7 @@
 
 用法：uv run python -m rag.ask "入职 3 年半有几天年假？"
 """
+import functools
 import re
 import sys
 import time
@@ -10,7 +11,14 @@ from openai import OpenAI
 
 from rag import config, rerank as rr, store
 
-_llm = OpenAI(base_url=config.LLM_BASE_URL, api_key=config.API_KEY)
+@functools.lru_cache(maxsize=4)
+def _client_for(base_url: str) -> OpenAI:
+    return OpenAI(base_url=base_url, api_key=config.API_KEY)
+
+
+def llm_client() -> OpenAI:
+    """当前的回答模型（网页上可以在 Ollama / Pod 之间切换，所以每次调用时再取）"""
+    return _client_for(config.current()["base_url"])
 
 SYSTEM = """你是公司规章制度（员工手册、就业规则）的问答助手。
 规则：
@@ -32,15 +40,15 @@ def build_prompt(question: str, hits: list[dict]) -> str:
 
 def _no_think() -> dict:
     """关闭 Qwen3 的思考模式：Ollama 和 vLLM 的写法不一样"""
-    if "11434" in config.LLM_BASE_URL:      # Ollama
+    if "11434" in config.current()["base_url"]:      # Ollama
         return {"reasoning_effort": "none"}
     return {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}  # vLLM
 
 
 def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None) -> tuple[str, str]:
     """调用 LLM，返回 (正文, finish_reason)。评测里的「LLM 裁判」也复用这个函数。"""
-    r = _llm.chat.completions.create(
-        model=model or config.LLM_MODEL,
+    r = llm_client().chat.completions.create(
+        model=model or config.current()["model"],
         messages=messages,
         temperature=0.1,
         max_tokens=max_tokens,  # 留足余量：万一思考没关掉，思考内容也会占用 token
@@ -58,8 +66,8 @@ def chat(messages: list[dict], max_tokens: int = 2048, model: str | None = None)
 def chat_stream(messages: list[dict], max_tokens: int = 2048):
     """流式调用 LLM：模型每生成一小段就 yield 一段，网页上就能一个字一个字地显示。
     万一出现了思考过程（</think>），yield ("reset", 之后的正文)，让调用方把前面显示的内容清掉。"""
-    stream = _llm.chat.completions.create(model=config.LLM_MODEL, messages=messages, temperature=0.1,
-                                          max_tokens=max_tokens, stream=True, **_no_think())
+    stream = llm_client().chat.completions.create(model=config.current()["model"], messages=messages, temperature=0.1,
+                                                  max_tokens=max_tokens, stream=True, **_no_think())
     full = ""
     for ev in stream:
         if not ev.choices:

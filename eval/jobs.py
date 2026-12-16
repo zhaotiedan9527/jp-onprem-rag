@@ -7,13 +7,13 @@
 同一时间只允许一个评测：Ollama / GPU 同时跑两个会互相拖慢，计时也不准。
 """
 import json
-import os
 import threading
 import time
 import traceback
 from pathlib import Path
 
 from eval import run_agent_eval, run_eval
+from eval.judge import judge_model
 from rag import agent, appdb, config
 
 EVAL_DIR = Path("eval")
@@ -60,7 +60,7 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
     path = str(EVAL_DIR / dataset)
     golden = (run_agent_eval if kind == "agent" else run_eval).load_golden(path, limit=limit)
     modes = (list(agent.PREFETCH_MODES) if prefetch == "matrix" else [prefetch]) if kind == "agent" else [None]
-    params = {"model": config.LLM_MODEL, "judge": (os.getenv("JUDGE_MODEL") or config.LLM_MODEL) if judge else None,
+    params = {"model": config.current()["model"], "backend": config.current()["backend"], "judge": judge_model() if judge else None,
               "limit": limit, "questions": len(golden)}
     if kind == "agent":
         params["prefetch"] = prefetch
@@ -83,7 +83,7 @@ def _run(job: _Job, kind, golden, modes, chunks, vectors, judge, k, rerank):
     if judge:
         from eval.judge import judge as judge_fn
     rows, t0, status, error = [], time.time(), "done", None
-    job.log(f"# 評価 #{job.run_id} 開始：{kind} · モデル {config.LLM_MODEL} · {len(golden)} 題 × {len(modes)} モード")
+    job.log(f"# 評価 #{job.run_id} 開始：{kind} · モデル {config.current()['model']} · {len(golden)} 題 × {len(modes)} モード")
     try:
         for mode in modes:
             for i, g in enumerate(golden, 1):

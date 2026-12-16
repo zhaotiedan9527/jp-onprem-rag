@@ -76,7 +76,7 @@ def summarize(rows: list[dict], k: int, rerank: int, no_filter: bool, minutes: f
     for r in rows:
         by_type[r["type"]].append(r)
     lines = [f"# 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.LLM_MODEL} · Top-K {k} · {f'Rerank {rerank}→{k}' if rerank else '无 Rerank'} · {'不过滤' if no_filter else '按文档过滤'} · {len(rows)} 题 · 用时 {minutes:.1f} 分钟", "",
+             f"模型 {config.current()['model']} · Top-K {k} · {f'Rerank {rerank}→{k}' if rerank else '无 Rerank'} · {'不过滤' if no_filter else '按文档过滤'} · {len(rows)} 题 · 用时 {minutes:.1f} 分钟", "",
              "| 题型 | 题数 | Recall@K | 正答率（0/1/2 打分） |", "| --- | --- | --- | --- |"]
     for t in list(TYPE_NAMES) + [t for t in by_type if t not in TYPE_NAMES]:
         if t in by_type:

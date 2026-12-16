@@ -19,17 +19,43 @@ export type HistoryDetail = HistoryItem & {
   seconds: number | null;
 };
 
-export async function fetchSources(): Promise<Source[]> {
-  const r = await fetch(`${API_URL}/sources`);
-  if (!r.ok) throw new Error(`GET /sources ${r.status}`);
+// ---------------- 登录 token ----------------
+// 登录成功后后端给一个 token（JWT），存在浏览器里；之后每个请求都放进 Authorization 请求头
+const TOKEN_KEY = "auth-token";
+export const getToken = () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY));
+export const setToken = (t: string | null) =>
+  t ? window.localStorage.setItem(TOKEN_KEY, t) : window.localStorage.removeItem(TOKEN_KEY);
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const t = getToken();
+  return { ...(extra ?? {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) };
+}
+
+// 401（没登录 / 过期）→ 通知 AuthProvider 退出并跳到登录页
+function check401(r: Response) {
+  if (r.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("auth:expired"));
+}
+
+async function errorOf(r: Response): Promise<Error> {
+  const detail = await r.json().then((j) => j.detail).catch(() => r.statusText);
+  return new Error(typeof detail === "string" ? detail : `${r.status}`);
+}
+
+export type Me = { username: string; role: "admin" | "user"; employee_no: string | null; display_name: string };
+
+export async function apiLogin(username: string, password: string): Promise<{ token: string; user: Me }> {
+  const r = await fetch(`${API_URL}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!r.ok) throw await errorOf(r);
   return r.json();
 }
 
-export async function fetchUsers(): Promise<User[]> {
-  const r = await fetch(`${API_URL}/users`);
-  if (!r.ok) throw new Error(`GET /users ${r.status}`);
-  return r.json();
-}
+export const fetchSources = () => req<Source[]>("GET", "/sources");
+export const fetchUsers = () => req<User[]>("GET", "/users"); // admin のみ：テスト用に切り替えられる社員
+export const fetchMe = () => req<Me>("GET", "/auth/me");
 
 type Handlers = {
   onTool?: (t: ToolCall) => void; // Agent 调用了哪个工具（只有 /chat/stream 会发）
@@ -47,21 +73,21 @@ type Handlers = {
  * 浏览器自带的 EventSource 只支持 GET，所以这里用 fetch + 读取流 自己解析。
  */
 export async function askStream(
-  body: { question: string; source?: string; k?: number; rerank?: number; employee_no?: string; prefetch?: Prefetch; user_no?: string },
+  body: { question: string; source?: string; k?: number; rerank?: number; employee_no?: string; prefetch?: Prefetch; act_as?: string; agent?: boolean },
   h: Handlers,
   signal?: AbortSignal,
 ) {
-  // 选了登录用户 → Agent 接口（规则 + 本人人事数据）；没选 → 普通的规则问答
-  const path = body.employee_no ? "/chat/stream" : "/ask/stream";
+  // 有对应员工 → Agent 接口（规则 + 本人人事数据）；没有 → 普通的规则问答
+  const path = body.agent ? "/chat/stream" : "/ask/stream";
   const r = await fetch(`${API_URL}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
     signal,
   });
   if (!r.ok || !r.body) {
-    const detail = await r.json().then((j) => j.detail).catch(() => r.statusText);
-    throw new Error(`${r.status} ${detail}`);
+    check401(r);
+    throw await errorOf(r);
   }
   const reader = r.body.getReader();
   const decoder = new TextDecoder();
@@ -93,24 +119,24 @@ export async function askStream(
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`${API_URL}${path}`, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: authHeaders(body ? { "Content-Type": "application/json" } : undefined),
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) {
-    const detail = await r.json().then((j) => j.detail).catch(() => r.statusText);
-    throw new Error(typeof detail === "string" ? detail : `${r.status}`);
+    check401(r);
+    throw await errorOf(r);
   }
   return r.json();
 }
 
 // ---------------- 聊天历史 ----------------
-// 演示阶段用 user（社员番号，未登录 = guest）区分；以后做了登录，改成后端从登录信息里取
-export const fetchHistory = (user: string, q?: string) =>
-  req<HistoryItem[]>("GET", `/history?user=${encodeURIComponent(user)}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
-export const fetchHistoryDetail = (user: string, id: number) =>
-  req<HistoryDetail>("GET", `/history/${id}?user=${encodeURIComponent(user)}`);
-export const deleteHistory = (user: string, id: number) => req("DELETE", `/history/${id}?user=${encodeURIComponent(user)}`);
-export const clearHistory = (user: string) => req<{ deleted: number }>("DELETE", `/history?user=${encodeURIComponent(user)}`);
+// 是谁的历史由登录信息决定（后端）。admin 切换了测试员工时，用 as=E1001 看那个员工的历史
+const asQ = (as?: string) => (as ? `as=${encodeURIComponent(as)}` : "");
+export const fetchHistory = (as?: string, q?: string) =>
+  req<HistoryItem[]>("GET", `/history?${[asQ(as), q ? `q=${encodeURIComponent(q)}` : ""].filter(Boolean).join("&")}`);
+export const fetchHistoryDetail = (as: string | undefined, id: number) => req<HistoryDetail>("GET", `/history/${id}?${asQ(as)}`);
+export const deleteHistory = (as: string | undefined, id: number) => req("DELETE", `/history/${id}?${asQ(as)}`);
+export const clearHistory = (as?: string) => req<{ deleted: number }>("DELETE", `/history?${asQ(as)}`);
 
 // ---------------- 一键评测 ----------------
 export type Dataset = { name: string; kind: "rag" | "agent"; questions: number };
@@ -149,4 +175,33 @@ export const startRun = (body: EvalStart) => req<{ id: number }>("POST", "/eval/
 export const fetchRunLog = (id: number, offset: number) => req<EvalLog>("GET", `/eval/runs/${id}/log?offset=${offset}`);
 export const cancelRun = (id: number) => req("POST", `/eval/runs/${id}/cancel`);
 export const deleteRun = (id: number) => req("DELETE", `/eval/runs/${id}`);
-export const downloadUrl = (id: number, fmt: "md" | "jsonl" | "log") => `${API_URL}/eval/runs/${id}/download?fmt=${fmt}`;
+// 下载也要带 token，所以不能用普通的 <a href>：先取成 Blob，再让浏览器保存
+export async function downloadRun(id: number, fmt: "md" | "jsonl" | "log") {
+  const r = await fetch(`${API_URL}/eval/runs/${id}/download?fmt=${fmt}`, { headers: authHeaders() });
+  if (!r.ok) {
+    check401(r);
+    throw await errorOf(r);
+  }
+  const name = r.headers.get("Content-Disposition")?.match(/filename="(.+)"/)?.[1] ?? `eval_${id}.${fmt}`;
+  const url = URL.createObjectURL(await r.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------------- admin：回答模型 ----------------
+export type ModelInfo = {
+  backend: "ollama" | "pod";
+  pod_id: string;
+  model: string;
+  base_url: string;
+  reranker: boolean;
+  ollama_model: string;
+  pod_model: string;
+  api_key_set: boolean;
+  embedding: string;
+};
+export type ModelTest = { ok: boolean; url: string; models?: string[]; error?: string; ms: number };
+export const fetchModel = () => req<ModelInfo>("GET", "/admin/model");
+export const saveModel = (backend: string, pod_id: string) => req<ModelInfo>("PUT", "/admin/model", { backend, pod_id });
+export const testModel = (backend: string, pod_id: string) => req<ModelTest>("POST", "/admin/model/test", { backend, pod_id });

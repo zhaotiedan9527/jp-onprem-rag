@@ -15,21 +15,24 @@ import urllib.request
 
 from rag import config
 
-RERANK_BASE_URL = os.getenv("RERANK_BASE_URL", "")
 RERANK_MODEL = os.getenv("RERANK_MODEL", "bge-reranker")          # vLLM 的 served-model-name
 RERANK_LOCAL = os.getenv("RERANK_LOCAL", "") == "1"
 _local = None
 
 
+def _url() -> str:
+    return config.current()["rerank_url"]   # .env 的 RERANK_BASE_URL，或者网页上选的 Pod 的 8001
+
+
 def available() -> bool:
-    return bool(RERANK_BASE_URL) or RERANK_LOCAL
+    return bool(_url()) or RERANK_LOCAL
 
 
 def scores(query: str, docs: list[str]) -> list[float]:
     """返回每个 doc 和 query 的相关度分数（越大越相关），顺序与 docs 相同。"""
-    if RERANK_BASE_URL:
+    if url := _url():
         req = urllib.request.Request(
-            f"{RERANK_BASE_URL}/rerank",
+            f"{url}/rerank",
             data=json.dumps({"model": RERANK_MODEL, "query": query, "documents": docs}).encode(),
             headers={"Authorization": f"Bearer {config.API_KEY}", "Content-Type": "application/json",
                      # RunPod 的代理（Cloudflare）会拦截 Python 默认的 User-Agent「Python-urllib」→ 403

@@ -5,7 +5,7 @@ import { clearHistory, deleteHistory, fetchHistory, type HistoryItem } from "@/l
 import { useI18n, type Key } from "@/lib/i18n";
 
 type Props = {
-  user: string; // 社员番号，未登录 = guest
+  asUser?: string; // admin 切换了测试员工时：那个员工的历史（普通用户由登录信息决定）
   refreshKey: number; // 有新的问答保存后 +1 → 重新读取
   activeId: number | null;
   disabled?: boolean; // 正在生成回答时不能切换
@@ -26,7 +26,7 @@ function groupOf(iso: string): Key {
   return "older";
 }
 
-export default function HistorySidebar({ user, refreshKey, activeId, disabled, onOpen, onDeleted, onNew }: Props) {
+export default function HistorySidebar({ asUser, refreshKey, activeId, disabled, onOpen, onDeleted, onNew }: Props) {
   const { t, locale } = useI18n();
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [q, setQ] = useState("");
@@ -37,7 +37,7 @@ export default function HistorySidebar({ user, refreshKey, activeId, disabled, o
   // 用户、关键词变化或有新记录时重新读取（输入关键词时等 300ms 再查，避免每打一个字都请求）
   useEffect(() => {
     const t = setTimeout(() => {
-      fetchHistory(user, q.trim() || undefined)
+      fetchHistory(asUser, q.trim() || undefined)
         .then((h) => {
           setItems(h);
           setError("");
@@ -45,11 +45,11 @@ export default function HistorySidebar({ user, refreshKey, activeId, disabled, o
         .catch((e) => setError(e instanceof Error ? e.message : String(e)));
     }, q ? 300 : 0);
     return () => clearTimeout(t);
-  }, [user, q, refreshKey]);
+  }, [asUser, q, refreshKey]);
 
   async function remove(id: number) {
     try {
-      await deleteHistory(user, id);
+      await deleteHistory(asUser, id);
       setItems((xs) => xs.filter((x) => x.id !== id));
       onDeleted(id);
     } catch (e) {
@@ -60,7 +60,7 @@ export default function HistorySidebar({ user, refreshKey, activeId, disabled, o
 
   async function removeAll() {
     try {
-      await clearHistory(user);
+      await clearHistory(asUser);
       setItems([]);
       onDeleted("all");
     } catch (e) {

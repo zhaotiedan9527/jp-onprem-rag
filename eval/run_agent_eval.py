@@ -18,13 +18,13 @@
 """
 import argparse
 import json
-import os
 import re
 import time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
+from eval.judge import judge_model
 from rag import agent, config, hr, store
 
 GOLD_TODAY = "2026-12-14"  # 标准答案是按这一天算的
@@ -177,7 +177,7 @@ def format_row(row: dict, i: int, n: int) -> str:
 def summarize(rows: list[dict], modes: list[str], n_questions: int, minutes: float) -> tuple[str, dict]:
     """→ (Markdown 汇总, 数字指标 {"by_mode": {mode: {...}}, "minutes": …})"""
     lines = [f"# Agent 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.LLM_MODEL} · 裁判 {(os.getenv('JUDGE_MODEL') or config.LLM_MODEL) if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
+             f"模型 {config.current()['model']} · 裁判 {judge_model() if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
              f"{n_questions} 题 × {len(modes)} 种预取模式 · 用时 {minutes:.1f} 分钟", ""]
     by_mode = defaultdict(list)
     for r in rows:

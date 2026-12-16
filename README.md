@@ -139,3 +139,22 @@ docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/03_
 - 右下角齿轮按钮 → 「表示言語」切换。选择保存在浏览器（localStorage），刷新后保持；`<html lang>` 同步变化。
 - 词典在 `web/lib/i18n.tsx`（`useI18n()` 返回 `t(key)`）；工具名、状态、错误信息也跟着切换。员工姓名、文档名、条文原文是数据，不翻译。
 - 回答语言和界面语言无关，跟提问语言一致：后端 `agent.question_lang()` 判断日 / 中 / 英，并在生成前追加语言指示（小模型也能遵守）。Agent 评测集里有 2 道英文题检查这一点。
+
+## 登录与权限 / 网页上切换模型
+
+```bash
+docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/04_auth.sql   # 已有数据库时执行一次
+uv run python -m api.users add admin --role admin    # 创建管理员（终端里输入密码，只保存哈希）
+uv run python -m api.users demo                      # 5 个演示员工账号 sato / suzuki / takahashi / tanaka / ito（共用一个密码）
+uv run python -m api.users list
+```
+
+| 角色 | 能做什么 |
+| --- | --- |
+| admin | 聊天 +「テスト社員」下拉切换员工测试、预取模式、Reranker、評価页、右下角设置里切换回答模型 |
+| 一般用户 | 只能聊天；查的永远是自己账号绑定的员工（服务器根据 token 决定，前端改不了） |
+
+- 登录：`POST /auth/login` → JWT（HS256，`JWT_SECRET`）；之后请求头 `Authorization: Bearer <token>`。密码用 scrypt 加盐哈希存在 `app.users`（不放人事表：Agent 用的只读账号看不到）。
+- 权限在后端检查：`/eval/*`、`/users`、`/admin/*` 只有 admin；`/chat/stream` 的员工号对一般用户无效。
+- 回答模型切换（admin）：右下角齿轮 → 「回答モデル」→ 本地 Ollama / RunPod（填 Pod ID）→ 接続テスト → 保存して切替。保存在 `app.settings`，API 重启后保持。API Key 只在 `.env`，不经过网页。切换的是回答 / 裁判 / Reranker，Embedding（索引）不变。
+- 右侧「根拠条文」是可收起的抽屉，开关状态记在浏览器里。

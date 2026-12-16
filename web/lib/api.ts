@@ -1,8 +1,12 @@
-// 和 FastAPI 后端通信。地址可以用环境变量 NEXT_PUBLIC_API_URL 改（默认本机 8080）
+// 和 FastAPI 后端通信。地址可以用环境变量 NEXT_PUBLIC_API_URL 改。
+// 不设置时：用「打开这个网页的主机名」的 8080 端口。这样局域网里的手机用 http://192.168.x.x:3000 打开时，
+// API 也会去 http://192.168.x.x:8080，而不是手机自己的 localhost
 // Agent 的预取模式（见 docs/notes/agent_model_comparison.md）
 export type Prefetch = "all" | "rules" | "none";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (typeof window !== "undefined" ? `${window.location.protocol}//${window.location.hostname}:8080` : "http://localhost:8080");
 
 export type Citation = { source: string; page: number; title: string; score: number; text: string };
 export type Timing = { retrieve: number; generate: number; total: number };

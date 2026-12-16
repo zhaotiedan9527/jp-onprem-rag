@@ -49,7 +49,9 @@ app = FastAPI(title="jp-onprem-rag API", version="0.1.0",
 # 开发时前端端口可能是 3000、3001…，也可能用 127.0.0.1 打开，所以本机的任意端口都放行
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o for o in os.getenv("CORS_ORIGINS", "").split(",") if o],
-                   allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+                   # 本机 + 局域网（192.168.x.x / 10.x.x.x / 172.16–31.x.x / xxx.local），方便用手机测试
+                   allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+"
+                                      r"|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[a-z0-9-]+\.local)(:\d+)?",
                    allow_methods=["*"], allow_headers=["*"])
 
 

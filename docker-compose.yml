@@ -58,7 +58,7 @@ services:
     build:
       context: ./web
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:8080   # 浏览器访问 API 的地址
+        NEXT_PUBLIC_API_URL: ""   # 空 = 浏览器用打开网页的主机名 + :8080（局域网的手机也能用）；要固定地址就写在这里
     container_name: jp-rag-web
     ports:
       - "3000:3000"

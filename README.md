@@ -106,6 +106,14 @@ uv run uvicorn api.main:app --reload --port 8080
 cd web && npm run dev                       # 右上角「ログイン」选一个员工 → 问「私の年休はあと何日？」
 ```
 
+**用局域网里的手机 / 其他电脑访问**：两个服务都监听 `0.0.0.0`，再用 Mac 的 IP 打开（前端会自动把 API 地址换成同一个 IP 的 8080；后端 CORS 允许 192.168.x.x / 10.x / 172.16–31.x / xxx.local）。
+
+```bash
+uv run uvicorn api.main:app --reload --host 0.0.0.0 --port 8080
+cd web && npm run dev -- -H 0.0.0.0
+ipconfig getifaddr en0                      # Mac 的局域网 IP → 手机打开 http://<IP>:3000
+```
+
 - `rag/hr.py`：数据访问层（只读账号；查谁由登录用户决定，模型无法指定员工 ID）
 - `rag/agent.py`：Tool Calling 循环。工具：`search_rules` / `get_my_profile` / `get_my_leave_balance` / `get_my_leave_history`。本人数据和相关条文由服务器先取好（小模型不可靠的环节交给代码，详见 [week4 笔记](docs/notes/week4_api_web_agent.md)）
 - `POST /chat/stream`：Agent 的流式接口（事件 `tool` 显示调用了哪个工具）

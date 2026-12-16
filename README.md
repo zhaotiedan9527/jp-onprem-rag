@@ -79,7 +79,7 @@ uv run python -m eval.run_eval --limit 5                        # 先试 5 题
 uv run python -m eval.run_eval --type table                     # 只跑一类：lookup/table/multi/none/ja
 uv run python -m rag.ingest data/raw/*.pdf                      # 中文手册 + 日语モデル就業規則 一起建索引
 uv run python -m eval.run_eval eval/golden_ja.jsonl             # 日语评测（50 题，多了 blank/comment/zh 三类）
-uv run python -m eval.run_agent_eval --prefetch matrix          # Agent 评测（21 题 × 预取 all/rules/none：工具、依据性、语言、正答率）
+uv run python -m eval.run_agent_eval --prefetch matrix          # Agent 评测（23 题 × 预取 all/rules/none：工具、依据性、语言、正答率）
 ```
 换成 GPU 上的 vLLM 时，只需修改 `.env` 中的地址和模型名。
 
@@ -118,7 +118,7 @@ docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/03_
 ```
 
 - **聊天历史**（チャット页左侧）：每次问答结束后由后端自动保存到 `app.chat_history`，按登录员工分开（未登录 = guest）。可以搜索、点开回看（回答 + 引用 + 工具调用）、删除一条或全部。切换登录用户时清空画面。
-- **一键评测**（評価页）：选评测集（日语 RAG 50 题 / 中文 53 题 / Agent 21 题）、预取模式（可选 3 种对比）、Reranker、题数、是否打分 →「開始」。
+- **一键评测**（評価页）：选评测集（日语 RAG 50 题 / 中文 53 题 / Agent 23 题）、预取模式（可选 3 种对比）、Reranker、题数、是否打分 →「開始」。
   - 后台线程运行（`eval/jobs.py`），关掉页面也继续；同一时间只允许 1 个（Ollama / GPU 负载和计时准确）
   - 页面每秒取一次新日志和进度；可以中止（当前题跑完后停止，已完成的部分照常汇总）
   - 每题结果存 `app.eval_results`，汇总表存 `app.eval_runs`，日志存 `eval/results/runs/{id}.log`；可下载 `.md`（汇总）/ `.jsonl`（每题明细）/ `.log`（日志）
@@ -133,3 +133,9 @@ docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/03_
 | `app.eval_results` | 每题：run_id（删评测时级联删除）、mode、qid、type、question、gold、answer、checks、score、reason、seconds |
 
 接口：`GET/DELETE /history`、`GET/DELETE /history/{id}`、`GET /eval/datasets`、`POST/GET /eval/runs`、`GET /eval/runs/{id}`、`GET /eval/runs/{id}/log?offset=`、`POST /eval/runs/{id}/cancel`、`DELETE /eval/runs/{id}`、`GET /eval/runs/{id}/download?fmt=md|jsonl|log`（详见 http://localhost:8080/docs）。
+
+## 界面多语言（中文 / 日本語 / English）
+
+- 右下角齿轮按钮 → 「表示言語」切换。选择保存在浏览器（localStorage），刷新后保持；`<html lang>` 同步变化。
+- 词典在 `web/lib/i18n.tsx`（`useI18n()` 返回 `t(key)`）；工具名、状态、错误信息也跟着切换。员工姓名、文档名、条文原文是数据，不翻译。
+- 回答语言和界面语言无关，跟提问语言一致：后端 `agent.question_lang()` 判断日 / 中 / 英，并在生成前追加语言指示（小模型也能遵守）。Agent 评测集里有 2 道英文题检查这一点。

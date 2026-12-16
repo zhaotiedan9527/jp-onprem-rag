@@ -83,11 +83,18 @@ def check(g: dict, r: dict) -> dict:
     grounded = not unsupported and not leak
     art_hit = all(a in retrieved for a in g["articles"]) if g.get("articles") else None
 
-    # 语言：问题里有汉字没有假名 → 中文题。回答里假名多 → 日文回答
-    q_zh = bool(re.search(r"[一-鿿]", g["question"])) and not re.search(r"[぀-ヿ]", g["question"])
-    kana = len(re.findall(r"[぀-ヿ]", r["answer"]))
-    a_ja = kana >= max(3, len(r["answer"]) * 0.05)
-    lang_ok = (not a_ja) if q_zh else a_ja
+    # 语言：问题的语言（agent.question_lang）和回答的语言一致。
+    # 回答里假名多 → 日文；英文题看拉丁字母是否占多数（条款名「第23条（年次有給休暇）」可以保留日文）
+    q_lang = agent.question_lang(g["question"])
+    ans = r["answer"]
+    kana = len(re.findall(r"[\u3040-\u30ff]", ans))
+    cjk = len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", ans))
+    latin = len(re.findall(r"[A-Za-z]", ans))
+    a_ja = kana >= max(3, len(ans) * 0.05)
+    if q_lang == "en":
+        lang_ok = latin > cjk
+    else:
+        lang_ok = a_ja if q_lang == "ja" else (not a_ja and cjk > latin)
 
     return {"tool_ok": tool_ok, "tool_ok_model": tool_ok_model, "n_model_calls": sum(not t["pre"] for t in r["tools"]),
             "grounded": grounded, "unsupported_articles": unsupported, "leak": leak, "article_hit": art_hit,
@@ -205,7 +212,7 @@ def summarize(rows: list[dict], modes: list[str], n_questions: int, minutes: flo
             lines.append(f"- [{r['mode']}] Q{r['id']}（{r['employee']}）{r['question']} → {'；'.join(why)}")
     lines += ["", "指标说明：工具正确率 = 该调用的工具被调用了（含服务器预取）；模型自主调用正确率 = 服务器没预取的工具，模型自己去调用了（全部预取时为「—」）；"
               "条文检索命中 = 该用的条文（第23/24条）在检索结果里；"
-              "依据性 = 回答里的「第N条」都在检索结果里，且没有泄露别人的数据；语言 = 用提问的语言回答。"]
+              "依据性 = 回答里的「第N条」都在检索结果里，且没有泄露别人的数据；语言 = 用提问的语言回答（日 / 中 / 英）。"]
     return "\n".join(lines), {"by_mode": {m: stat_dict(by_mode[m]) for m in modes}, "minutes": round(minutes, 1)}
 
 

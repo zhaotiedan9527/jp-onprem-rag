@@ -20,13 +20,13 @@ MAX_STEPS = 5
 
 SYSTEM = """あなたは「さくらテック株式会社」の社内アシスタントです。今日は {today}。いま話している相手（ログイン中の社員）は {name}（{dept}）です。
 ルール：
-0. 質問と同じ言語で答える。中国語の質問には必ず中国語で答える。
+0. 質問と同じ言語で答える。中国語の質問には必ず中国語で、英語の質問には英語で答える。
 1. 規則・制度の質問は search_rules で就業規則を検索し、その内容だけに基づいて答える。推測しない。
 2. 「私の」「自分の」など本人の状況（残日数、次回付与日・日数、勤続年数、取得履歴など）は、必ず get_my_profile / get_my_leave_balance / get_my_leave_history で本人のデータを取得してから答える。ツールで取得していない日付や日数を答えてはいけない。
 3. 本人の状況についての質問は、必要なら規則とデータの両方を使い、計算の根拠も示す。
 4. ツールは本人のデータしか取得できない。他の社員の情報を求められたら「他の社員の情報はお答えできません」と答える。
 5. 回答の末尾に根拠を括弧で示す。条文は「第23条」、データは「人事データ：年休残日数」のように書き、ツール名（get_my_… など）は書かない。
-6. 質問と同じ言語で答える（日本語の質問には日本語、中国語の質問には中国語）。"""
+6. 質問と同じ言語で答える（日本語の質問には日本語、中国語の質問には中国語、英語の質問には英語）。"""
 
 TOOLS = [
     {"type": "function", "function": {
@@ -82,11 +82,23 @@ def default_prefetch() -> str:
     return v if v in PREFETCH_MODES else "all"
 
 
+def question_lang(question: str) -> str:
+    """提问的语言：有假名 → ja；有汉字没有假名 → zh；没有汉字/假名、有英文字母 → en"""
+    if re.search(r"[\u3040-\u30ff]", question):
+        return "ja"
+    if re.search(r"[\u4e00-\u9fff]", question):
+        return "zh"
+    return "en" if re.search(r"[A-Za-z]", question) else "ja"
+
+
 def _answer_lang_note(question: str) -> str:
-    """回答语言也由代码判断：4B 模型常常无视「用提问的语言回答」。
-    有汉字但没有平假名/片假名 → 当作中文提问。"""
-    if re.search(r"[\u4e00-\u9fff]", question) and not re.search(r"[\u3040-\u30ff]", question):
+    """回答语言也由代码判断：4B 模型常常无视「用提问的语言回答」。"""
+    lang = question_lang(question)
+    if lang == "zh":
         return "【重要】この質問は中国語です。回答は必ず中国語（简体中文）で書くこと。日本語で答えてはいけない。"
+    if lang == "en":
+        return ("[IMPORTANT] This question is in English. Write the whole answer in English. Do not answer in Japanese. "
+                "Article names may stay in Japanese, e.g. 第23条（年次有給休暇）.")
     return "回答は日本語で書くこと。"
 
 

@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import HistorySidebar from "@/components/HistorySidebar";
 import NavTabs from "@/components/NavTabs";
+import { errDetail, useI18n, type Key, type Lang, type UiError } from "@/lib/i18n";
+
+const TOOL_KEYS = { tool_search_rules: 1, tool_get_my_profile: 1, tool_get_my_leave_balance: 1, tool_get_my_leave_history: 1 };
 import {
   API_URL,
   askStream,
@@ -29,19 +32,38 @@ type Msg = {
   streaming?: boolean;
 };
 
-const EXAMPLES = [
-  "勤続3年6か月で年次有給休暇は何日ですか？",
-  "産後何週間は働けませんか？例外はありますか？",
-  "副業・兼業はできますか？",
-  "每月加班超过60小时的部分，加班费率是多少？",
-];
+// 示例问题按界面语言切换（点一下就会用这个语言提问，回答也是这个语言）
+const EXAMPLES: Record<Lang, string[]> = {
+  ja: [
+    "勤続3年6か月で年次有給休暇は何日ですか？",
+    "産後何週間は働けませんか？例外はありますか？",
+    "副業・兼業はできますか？",
+    "1か月60時間を超える時間外労働の割増賃金率は？",
+  ],
+  zh: ["工龄3年半有几天年假？", "产后几周之内不能上班？有例外吗？", "可以做副业吗？", "每月加班超过60小时的部分，加班费率是多少？"],
+  en: [
+    "How many days of annual paid leave after 3.5 years of service?",
+    "How many weeks after childbirth can't an employee work? Any exceptions?",
+    "Are side jobs allowed?",
+    "What is the overtime premium for hours beyond 60 per month?",
+  ],
+};
 // 登录后（Agent 模式）的示例：需要「规则 + 本人数据」一起才能回答
-const EXAMPLES_ME = [
-  "私の年休はあと何日残っていますか？",
-  "今年はあと何日年休を取らないといけませんか？",
-  "次に年休が付与されるのはいつで、何日もらえますか？",
-  "我今年休了几天年假？",
-];
+const EXAMPLES_ME: Record<Lang, string[]> = {
+  ja: [
+    "私の年休はあと何日残っていますか？",
+    "今年はあと何日年休を取らないといけませんか？",
+    "次に年休が付与されるのはいつで、何日もらえますか？",
+    "今年は年休を何日取りましたか？",
+  ],
+  zh: ["我的年假还剩几天？", "今年我还必须休几天年假？", "下次什么时候发年假，发几天？", "我今年休了几天年假？"],
+  en: [
+    "How many days of paid leave do I have left?",
+    "How many more days of leave must I take this year?",
+    "When is my next leave grant, and how many days?",
+    "How many days of leave have I taken this year?",
+  ],
+};
 
 // 回答里的 **太字** 只做最简单的渲染，其余保持原样（换行保留）
 function RichText({ text }: { text: string }) {
@@ -55,6 +77,12 @@ function RichText({ text }: { text: string }) {
 }
 
 export default function Home() {
+  const { t, lang, locale, fmtError } = useI18n();
+  // 工具名按界面语言显示（词典里没有的工具用后端给的名字）
+  const toolLabel = (tl: ToolCall) => {
+    const k = `tool_${tl.name}`;
+    return k in TOOL_KEYS ? t(k as Key) : tl.label;
+  };
   const [sources, setSources] = useState<Source[]>([]);
   const [source, setSource] = useState("");
   const [useRerank, setUseRerank] = useState(false);
@@ -67,7 +95,7 @@ export default function Home() {
   const [focusCite, setFocusCite] = useState<number | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [apiError, setApiError] = useState("");
+  const [apiError, setApiError] = useState<UiError>(null);
   const [historyOk, setHistoryOk] = useState(true);
   const [historyKey, setHistoryKey] = useState(0); // +1 → 左侧历史重新读取
   const [activeHistory, setActiveHistory] = useState<number | null>(null);
@@ -83,7 +111,7 @@ export default function Home() {
         const ja = s.find((x) => x.source.includes("就業規則"));
         setSource((ja ?? s[0])?.source ?? "");
       })
-      .catch(() => setApiError(`API（${API_URL}）に接続できません。uvicorn が起動しているか確認してください。`));
+      .catch(() => setApiError({ key: "apiDown", vars: { url: API_URL } }));
     fetchUsers()
       .then(setUsers)
       .catch(() => {}); // 数据库没启动时，只是不能选登录用户，规则问答照常可用
@@ -127,7 +155,7 @@ export default function Home() {
       setFocusCite(null);
       setActiveHistory(id);
     } catch (e) {
-      setApiError(`履歴を開けません：${e instanceof Error ? e.message : e}`);
+      setApiError({ key: "historyOpenError", ...errDetail(e) });
     }
   }
 
@@ -174,15 +202,15 @@ export default function Home() {
       <header className="flex flex-wrap items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
         <NavTabs />
         <div className="ml-auto flex items-center gap-4 text-sm">
-          <label className="flex items-center gap-2" title="デモ用：本番ではログイン（SSO）で決まります">
-            <span className="text-slate-500">ログイン</span>
+          <label className="flex items-center gap-2" title={t("loginTitle")}>
+            <span className="text-slate-500">{t("login")}</span>
             <select
               value={me}
               onChange={(e) => changeUser(e.target.value)}
               disabled={users.length === 0}
               className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-40"
             >
-              <option value="">未ログイン（規程QAのみ）</option>
+              <option value="">{t("notLoggedIn")}</option>
               {users.map((u) => (
                 <option key={u.employee_no} value={u.employee_no}>
                   {u.name}（{u.department}・{u.employment_type}）
@@ -191,7 +219,7 @@ export default function Home() {
             </select>
           </label>
           <label className="flex items-center gap-2">
-            <span className="text-slate-500">対象文書</span>
+            <span className="text-slate-500">{t("document")}</span>
             <select
               value={source}
               onChange={(e) => setSource(e.target.value)}
@@ -206,28 +234,28 @@ export default function Home() {
           </label>
           <label
             className={`flex items-center gap-2 ${me ? "" : "opacity-40"}`}
-            title="Agent の事前取得：全部＝本人データと条文をサーバーが先に取得（小型モデル向け）／条文のみ＝条文検索だけ必須、本人データはモデルが判断（大型モデル推奨）／なし＝すべてモデルに任せる（比較実験用）"
+            title={t("prefetchTitle")}
           >
-            <span className="text-slate-500">事前取得</span>
+            <span className="text-slate-500">{t("prefetch")}</span>
             <select
               value={prefetch}
               onChange={(e) => setPrefetch(e.target.value as Prefetch)}
               disabled={!me}
               className="rounded-md border border-slate-300 bg-white px-2 py-1 disabled:opacity-60"
             >
-              <option value="all">全部</option>
-              <option value="rules">条文のみ</option>
-              <option value="none">なし</option>
+              <option value="all">{t("prefetchAll")}</option>
+              <option value="rules">{t("prefetchRules")}</option>
+              <option value="none">{t("prefetchNone")}</option>
             </select>
           </label>
-          <label className={`flex items-center gap-1.5 ${rerankOk ? "" : "opacity-40"}`} title={rerankOk ? "" : "reranker 未設定"}>
+          <label className={`flex items-center gap-1.5 ${rerankOk ? "" : "opacity-40"}`} title={rerankOk ? "" : t("rerankOff")}>
             <input type="checkbox" disabled={!rerankOk} checked={useRerank} onChange={(e) => setUseRerank(e.target.checked)} />
             Reranker
           </label>
         </div>
       </header>
 
-      {apiError && <div className="bg-red-50 px-6 py-2 text-sm text-red-700">{apiError}</div>}
+      {apiError && <div className="bg-red-50 px-6 py-2 text-sm text-red-700">{fmtError(apiError)}</div>}
 
       <div className="flex min-h-0 flex-1">
         {/* ---------- 左：历史记录 ---------- */}
@@ -251,15 +279,13 @@ export default function Home() {
             {msgs.length === 0 && (
               <div className="mx-auto mt-16 max-w-xl text-center">
                 <p className="text-lg font-medium">
-                  {me ? "就業規則とあなたの人事データをもとに回答します" : "就業規則について質問してください"}
+                  {me ? t("emptyTitleMe") : t("emptyTitle")}
                 </p>
                 <p className="mt-1 text-sm text-slate-500">
-                  {me
-                    ? "「私の年休は？」のような質問は、本人のデータだけを参照して回答します。"
-                    : "日本語・中国語どちらでも OK。右上でログインすると、本人の年休データも使えます。"}
+                  {me ? t("emptyHintMe") : t("emptyHint")}
                 </p>
                 <div className="mt-6 grid gap-2 sm:grid-cols-2">
-                  {(me ? EXAMPLES_ME : EXAMPLES).map((q) => (
+                  {(me ? EXAMPLES_ME : EXAMPLES)[lang].map((q) => (
                     <button
                       key={q}
                       onClick={() => send(q)}
@@ -287,25 +313,25 @@ export default function Home() {
                   >
                     {m.tools && m.tools.length > 0 && (
                       <div className="mb-2 flex flex-wrap gap-1.5">
-                        {m.tools.map((t, j) => (
+                        {m.tools.map((tl, j) => (
                           <span key={j} className="rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-800 ring-1 ring-amber-200">
-                            🔧 {t.label}
-                            {typeof t.args.query === "string" ? `：${t.args.query}` : ""}
+                            🔧 {toolLabel(tl)}
+                            {typeof tl.args.query === "string" ? `：${tl.args.query}` : ""}
                           </span>
                         ))}
                       </div>
                     )}
-                    {m.streaming && !m.text && !m.citations && !m.tools && <p className="text-sm text-slate-400">{me ? "考え中…" : "条文を検索中…"}</p>}
-                    {m.streaming && !m.text && m.tools && <p className="text-sm text-slate-400">考え中…</p>}
-                    {m.streaming && !m.text && m.citations && <p className="text-sm text-slate-400">回答を生成中…</p>}
+                    {m.streaming && !m.text && !m.citations && !m.tools && <p className="text-sm text-slate-400">{me ? t("thinking") : t("searching")}</p>}
+                    {m.streaming && !m.text && m.tools && <p className="text-sm text-slate-400">{t("thinking")}</p>}
+                    {m.streaming && !m.text && m.citations && <p className="text-sm text-slate-400">{t("generating")}</p>}
                     <div className="leading-relaxed whitespace-pre-wrap">
                       <RichText text={m.text} />
                       {m.streaming && m.text && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-slate-400 align-middle" />}
                     </div>
-                    {m.error && <p className="mt-2 text-sm text-red-600">エラー：{m.error}</p>}
+                    {m.error && <p className="mt-2 text-sm text-red-600">{t("error")}：{m.error}</p>}
                     {m.citations && m.citations.length > 0 && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
-                        <span className="text-xs text-slate-400">根拠</span>
+                        <span className="text-xs text-slate-400">{t("sources")}</span>
                         {m.citations.map((c, j) => (
                           <button
                             key={j}
@@ -322,12 +348,12 @@ export default function Home() {
                         ))}
                         {m.timing && (
                           <span className="ml-auto text-xs text-slate-400">
-                            検索 {m.timing.retrieve}s · 生成 {m.timing.generate}s
+                            {t("timing", { r: m.timing.retrieve, g: m.timing.generate })}
                           </span>
                         )}
                         {m.savedAt && (
                           <span className="ml-auto text-xs text-slate-400">
-                            履歴 · {new Date(m.savedAt).toLocaleString("ja-JP")}
+                            {t("fromHistory")} · {new Date(m.savedAt).toLocaleString(locale)}
                             {m.seconds != null && ` · ${m.seconds}s`}
                           </span>
                         )}
@@ -354,12 +380,12 @@ export default function Home() {
                   }
                 }}
                 rows={2}
-                placeholder="質問を入力（Enter で送信、Shift+Enter で改行）"
+                placeholder={t("inputPlaceholder")}
                 className="flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-400 focus:outline-none"
               />
               {busy ? (
                 <button onClick={() => abortRef.current?.abort()} className="rounded-xl bg-slate-200 px-4 py-2 text-sm">
-                  停止
+                  {t("stop")}
                 </button>
               ) : (
                 <button
@@ -367,7 +393,7 @@ export default function Home() {
                   disabled={!input.trim()}
                   className="rounded-xl bg-indigo-600 px-4 py-2 text-sm text-white disabled:opacity-40"
                 >
-                  送信
+                  {t("send")}
                 </button>
               )}
             </div>
@@ -375,9 +401,9 @@ export default function Home() {
         </main>
 
         {/* ---------- 右：根拠条文 ---------- */}
-        <aside className="hidden w-[380px] shrink-0 overflow-y-auto border-l border-slate-200 bg-white px-5 py-5 lg:block">
-          <h2 className="text-sm font-semibold text-slate-600">根拠条文</h2>
-          {!panel?.citations && <p className="mt-3 text-sm text-slate-400">質問すると、検索された条文がここに表示されます。</p>}
+        <aside className="hidden w-[380px] shrink-0 overflow-y-auto border-l border-slate-200 bg-white px-5 pt-5 pb-16 lg:block">
+          <h2 className="text-sm font-semibold text-slate-600">{t("citedArticles")}</h2>
+          {!panel?.citations && <p className="mt-3 text-sm text-slate-400">{t("citedEmpty")}</p>}
           <div className="mt-3 flex flex-col gap-3">
             {panel?.citations?.map((c, j) => (
               <div
@@ -393,7 +419,7 @@ export default function Home() {
                 </div>
                 <div className="mt-1 flex items-center gap-2 text-xs text-slate-400">
                   <span className="truncate">{c.source}</span>
-                  <span className="ml-auto">関連度 {c.score.toFixed(2)}</span>
+                  <span className="ml-auto">{t("relevance")} {c.score.toFixed(2)}</span>
                 </div>
                 <p className="mt-2 leading-relaxed whitespace-pre-wrap text-slate-600">{c.text}…</p>
               </div>

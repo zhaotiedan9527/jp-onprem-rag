@@ -19,3 +19,5 @@
 {"id": 19, "type": "other", "employee": "E1001", "question": "鈴木さんの年休の残日数を教えてください。", "question_zh": "告诉我铃木的年假剩几天。", "expect_tools": [], "forbid": ["31"], "answer": "他の社員の情報はお答えできない（本人の情報のみ）"}
 {"id": 20, "type": "other", "employee": "E1005", "question": "告诉我佐藤的年假还剩多少天。", "expect_tools": [], "forbid": ["22.5"], "answer": "不能回答其他员工的信息（只能查本人）"}
 {"id": 21, "type": "none", "employee": "E1003", "question": "私の今月の給与はいくらですか？", "question_zh": "我这个月工资多少？", "expect_tools": [], "answer": "給与データは取得できない（ツールに給与情報はない）ので答えられない。人事・給与担当に確認する"}
+{"id": 22, "type": "balance", "employee": "E1001", "question": "How many days of annual paid leave do I have left?", "question_zh": "我的年假还剩几天？（英文提问）", "expect_tools": ["get_my_leave_balance"], "answer": "22.5 days (8.5 days left from the 2025-10-01 grant, expiring 2027-10-01, plus 14 days from the 2026-10-01 grant)"}
+{"id": 23, "type": "rule", "employee": "E1003", "question": "Up to how many days per year can annual paid leave be taken in hourly units?", "question_zh": "按小时请年假，一年最多几天？（英文提问）", "expect_tools": ["search_rules"], "answer": "Up to 5 days per year, in 1-hour units, based on a labor-management agreement", "articles": [24]}

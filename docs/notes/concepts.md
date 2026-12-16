@@ -152,7 +152,7 @@ Q32 的例子：第23条第5项「会社は５日について時季を指定…�
 
 ## 11. Agent 自动评测（已实现：`eval/run_agent_eval.py`）
 
-把手动测试的 6 题扩展成 21 题的评测集 `eval/golden_agent.jsonl`（5 名员工 × 9 种题型），程序自动运行和打分。一行就是一道题：
+把手动测试的 6 题扩展成 23 题的评测集 `eval/golden_agent.jsonl`（5 名员工 × 9 种题型，含 2 道英文题），程序自动运行和打分。一行就是一道题：
 
 ```json
 {"id": 11, "type": "obligation", "employee": "E1005", "question": "私も年5日の有給を取らないといけませんか？",
@@ -183,7 +183,7 @@ Q32 的例子：第23条第5项「会社は５日について時季を指定…�
 ```bash
 docker compose up -d db                                         # 需要数据库
 uv run python -m eval.run_agent_eval --limit 3 --no-judge       # 先试 3 题
-uv run python -m eval.run_agent_eval                            # 21 题，用 .env 的 AGENT_PREFETCH
+uv run python -m eval.run_agent_eval                            # 23 题，用 .env 的 AGENT_PREFETCH
 uv run python -m eval.run_agent_eval --prefetch matrix          # all / rules / none 各跑一遍 → 对比表
 ```
 

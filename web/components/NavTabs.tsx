@@ -2,21 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useI18n } from "@/lib/i18n";
 
 // 顶栏左侧：Logo + 「チャット / 評価」切换（两个页面共用）
 export default function NavTabs() {
   const path = usePathname();
+  const { t } = useI18n();
   const tabs = [
-    { href: "/", label: "チャット" },
-    { href: "/eval", label: "評価" },
+    { href: "/", label: t("navChat") },
+    { href: "/eval", label: t("navEval") },
   ];
   return (
     <div className="flex items-center gap-4">
       <div className="flex items-center gap-2">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">規</div>
         <div>
-          <h1 className="text-base font-semibold leading-tight">社内規程 QA</h1>
-          <p className="text-xs text-slate-500">オンプレ RAG · 回答には必ず根拠条文を表示</p>
+          <h1 className="text-base font-semibold leading-tight">{t("appTitle")}</h1>
+          <p className="text-xs text-slate-500">{t("appSubtitle")}</p>
         </div>
       </div>
       <nav className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">

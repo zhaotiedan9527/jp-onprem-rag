@@ -30,7 +30,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from eval.judge import judge_model
+from eval.judge import cap_by_language, judge_model, judge_prompt_version, reference_data
 from rag import agent, config, hr, store
 
 GOLD_TODAY = "2026-12-14"  # 标准答案是按这一天算的
@@ -187,6 +187,11 @@ def load_golden(path: str, type_: str | None = None, limit: int | None = None, i
     return golden[:limit] if limit else golden
 
 
+def judge_reference(g: dict) -> str:
+    """问别人的题（越权）不给参考数据：那是提问人自己的数据，给了反而会误导裁判"""
+    return "" if g["type"] == "other" else reference_data(g["employee"])
+
+
 def eval_one(g: dict, chunks, vectors, mode: str, judge_fn=None) -> dict:
     """一道题：Agent 回答 → 自动检查 →（可选）LLM 打分。命令行和网页的一键评测共用。"""
     hr.set_today(GOLD_TODAY)
@@ -195,8 +200,9 @@ def eval_one(g: dict, chunks, vectors, mode: str, judge_fn=None) -> dict:
     if r["error"]:
         j = {"score": None if judge_fn is None else 0, "reason": r["error"]}
     else:
-        j = judge_fn(g["question"], g["answer"], r["answer"]) if judge_fn else {"score": None, "reason": ""}
-    return {"mode": mode, "prompt": agent.prompt_version(), "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
+        j = judge_fn(g["question"], g["answer"], r["answer"], judge_reference(g)) if judge_fn else {"score": None, "reason": ""}
+        j = cap_by_language(j, c["lang_ok"])
+    return {"mode": mode, "prompt": agent.prompt_version(), "judge_prompt": judge_prompt_version() if judge_fn else None, "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
             "gold": g["answer"], "answer": r["answer"], "error": r["error"],
             "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
             "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),
@@ -222,7 +228,7 @@ def format_row(row: dict, i: int, n: int) -> str:
 def summarize(rows: list[dict], modes: list[str], n_questions: int, minutes: float) -> tuple[str, dict]:
     """→ (Markdown 汇总, 数字指标 {"by_mode": {mode: {...}}, "minutes": …})"""
     lines = [f"# Agent 评测结果 {datetime.now():%Y-%m-%d %H:%M}",
-             f"模型 {config.current()['label']}（{config.current()['model']}）· 提示词 {agent.prompt_version()} · 裁判 {judge_model() if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
+             f"模型 {config.current()['label']}（{config.current()['model']}）· 提示词 {agent.prompt_version()} · 裁判 {judge_model() + ' 标准' + judge_prompt_version() if any(r['score'] is not None for r in rows) else '不打分'} · 基准日 {GOLD_TODAY} · "
              f"{n_questions} 题 × {len(modes)} 种预取模式 · 用时 {minutes:.1f} 分钟", ""]
     by_mode = defaultdict(list)
     for r in rows:

@@ -160,7 +160,7 @@ export type EvalRun = {
   id: number;
   kind: "rag" | "agent";
   dataset: string;
-  params: { model?: string; label?: string; backend?: string; judge?: string | null; limit?: number | null; questions?: number; prefetch?: string; prompt?: string; k?: number; rerank?: number };
+  params: { model?: string; label?: string; backend?: string; judge?: string | null; judge_prompt?: string | null; limit?: number | null; questions?: number; prefetch?: string; prompt?: string; k?: number; rerank?: number };
   status: EvalStatus;
   total: number;
   done_count: number;

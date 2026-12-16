@@ -54,6 +54,7 @@ function settingsText(t: T, r: EvalRun) {
   else parts.push(`K=${p.k}${p.rerank ? ` · Rerank ${p.rerank}→${p.k}` : ""}`);
   if (p.limit) parts.push(t("s_first", { n: p.limit }));
   if (!p.judge) parts.push(t("s_nojudge"));
+  else if (p.judge_prompt) parts.push(`judge ${p.judge_prompt}`);
   return parts.join(" · ");
 }
 

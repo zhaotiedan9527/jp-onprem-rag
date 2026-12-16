@@ -13,7 +13,7 @@ import traceback
 from pathlib import Path
 
 from eval import run_agent_eval, run_eval
-from eval.judge import judge_model
+from eval.judge import judge_model, judge_prompt_version
 from rag import agent, appdb, config
 
 EVAL_DIR = Path("eval")
@@ -60,7 +60,7 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
     path = str(EVAL_DIR / dataset)
     golden = (run_agent_eval if kind == "agent" else run_eval).load_golden(path, limit=limit)
     modes = (list(agent.PREFETCH_MODES) if prefetch == "matrix" else [prefetch]) if kind == "agent" else [None]
-    params = {"model": config.current()["model"], "label": config.current()["label"], "backend": config.current()["backend"], "judge": judge_model() if judge else None,
+    params = {"model": config.current()["model"], "label": config.current()["label"], "backend": config.current()["backend"], "judge": judge_model() if judge else None, "judge_prompt": judge_prompt_version() if judge else None,
               "limit": limit, "questions": len(golden)}
     if kind == "agent":
         params["prefetch"] = prefetch

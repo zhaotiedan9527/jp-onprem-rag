@@ -33,6 +33,11 @@ SYSTEM_V2_RULE = """
 7. 残日数・付与日数・日付・回数などの数字は、人事データ（ツールの結果）に書いてある値をそのまま使う。就業規則の付与日数表から自分で計算し直さない。データにない値（入社日など）を作らない。"""
 
 # v3 で追加（v2 は聞かれていない人事データまで全部並べて、回答が長く読みにくかった）
+# v4 で変更：「最初の1文で答える」をやめた。v3 では 4B が「データの要点」の1行目（残日数）だけを書いて、
+# 何を聞かれても「残日数は22.5日です」と答えてしまった（Q5/Q8/Q9/Q12/Q15/Q17）
+SYSTEM_V4_RULE = """
+8. 質問に直接答える。質問に関係するデータだけを使い、聞かれていない人事データは書かない。"""
+
 SYSTEM_V3_RULE = """
 8. 質問されたことだけに答える。最初の1文で質問に直接答え、必要なら条件や根拠を1〜2文で補足する。聞かれていない人事データ（入社日、取得明細、次回付与、年5日取得義務など）は書かない。"""
 
@@ -108,15 +113,16 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
 PREFETCH_MODES = ("all", "rules", "none")
 
 
-PROMPT_VERSIONS = ("v1", "v2", "v3")
+PROMPT_VERSIONS = ("v1", "v2", "v3", "v4")
 
 
 def prompt_version() -> str:
     """提示词版本（调优前后对比用）。
     v1 = 调优前；v2 = 数字照抄人事数据 + 条文在前、数据在后 + 最后附「数据要点」；
-    v3（默认）= v2 + 问别人的数据由代码拒绝 + 只回答被问到的内容"""
-    v = os.getenv("AGENT_PROMPT", "v3")
-    return v if v in PROMPT_VERSIONS else "v3"
+    v3 = v2 + 问别人的数据由代码拒绝 + 「第一句就回答、简短」（4B 变成只会答残日数，退步了）；
+    v4（默认）= v2 + 代码拒绝 + 最后重复一遍问题、只用相关数据（不再强调「第一句」「简短」）"""
+    v = os.getenv("AGENT_PROMPT", "v4")
+    return v if v in PROMPT_VERSIONS else "v4"
 
 
 def _key_facts(results: dict) -> str:
@@ -178,12 +184,12 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     ("tool", {...}) 调用了哪个工具（pre=True 是服务器预取的，False 是模型自己调用的） / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
     me = hr.get_profile(employee_no)
     pv = prompt_version()
-    if pv == "v3" and (other := other_employee(question, employee_no)):
+    if pv in ("v3", "v4") and (other := other_employee(question, employee_no)):
         # 别人的数据：不查、不问模型，直接拒绝（权限检查放在代码里，比提示词可靠）
         print(f"[agent] {employee_no} asked about another employee ({other}) → refused")
         yield ("token", REFUSE[question_lang(question)].format(name=other))
         return
-    system = SYSTEM + ("" if pv == "v1" else SYSTEM_V2_RULE) + (SYSTEM_V3_RULE if pv == "v3" else "")
+    system = SYSTEM + ("" if pv == "v1" else SYSTEM_V2_RULE) + {"v3": SYSTEM_V3_RULE, "v4": SYSTEM_V4_RULE}.get(pv, "")
     messages = [{"role": "system", "content": system.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
                 {"role": "user", "content": question}]
     cites: list[dict] = []
@@ -222,6 +228,9 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
         note = facts + "\n\n" + note
     if pv == "v3":
         note += "\n質問されたことだけに短く答えること（最初の1文で答える）。"
+    if pv == "v4":
+        # 小模型读完一长串数据后会忘了问的是什么 → 在最后再写一遍问题（离生成最近）
+        note += f"\n\n【質問（もう一度）】{question}\nこの質問に答えること。上のデータのうち、この質問に関係するものだけを使う。"
     messages.append({"role": "user", "content": note})
 
     for step in range(MAX_STEPS):

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchModel, saveModel, testModel, type ModelInfo, type ModelTest } from "@/lib/api";
+import { fetchModel, saveModel, shortModel, testModel, type ModelInfo, type ModelTest } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 // 设置菜单里的「回答模型」（只有 admin 能看到）：本地 Ollama ⇄ RunPod（填 Pod ID）
@@ -54,15 +54,24 @@ export default function ModelSettings() {
   return (
     <div className="mt-4 border-t border-slate-100 pt-3">
       <p className="text-xs text-slate-500">{t("modelSection")}</p>
-      {info && <p className="mt-1 text-xs text-slate-400">{t("currentModel", { model: `${info.model}（${info.backend}）` })}</p>}
-      <div className="mt-2 flex flex-col gap-1.5">
-        {(["ollama", "pod"] as const).map((b) => (
-          <label key={b} className="flex items-center gap-2">
-            <input type="radio" name="backend" checked={backend === b} onChange={() => setBackend(b)} />
-            {b === "ollama" ? t("backendOllama") : t("backendPod")}
-            <span className="text-xs text-slate-400">{b === "ollama" ? info?.ollama_model : info?.pod_model}</span>
-          </label>
-        ))}
+      {info && (
+        <p className="mt-1 text-xs text-slate-400" title={info.model}>
+          {t("currentModel", { model: `${shortModel(info.model)} · ${info.backend === "pod" ? t("backendPod") : t("backendOllama")}` })}
+        </p>
+      )}
+      <div className="mt-2 flex flex-col gap-1">
+        {(["ollama", "pod"] as const).map((b) => {
+          const full = b === "ollama" ? info?.ollama_model : info?.pod_model;
+          return (
+            <label key={b} className="flex items-center gap-2 rounded-md px-1 py-1 whitespace-nowrap hover:bg-slate-50">
+              <input type="radio" name="backend" checked={backend === b} onChange={() => setBackend(b)} />
+              <span>{b === "ollama" ? t("backendOllama") : t("backendPod")}</span>
+              <span className="ml-auto rounded bg-slate-100 px-1.5 text-xs text-slate-500" title={full}>
+                {shortModel(full)}
+              </span>
+            </label>
+          );
+        })}
       </div>
       {backend === "pod" && (
         <div className="mt-2">

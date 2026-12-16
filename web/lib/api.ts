@@ -205,3 +205,7 @@ export type ModelTest = { ok: boolean; url: string; models?: string[]; error?: s
 export const fetchModel = () => req<ModelInfo>("GET", "/admin/model");
 export const saveModel = (backend: string, pod_id: string) => req<ModelInfo>("PUT", "/admin/model", { backend, pod_id });
 export const testModel = (backend: string, pod_id: string) => req<ModelTest>("POST", "/admin/model/test", { backend, pod_id });
+
+// 界面上显示的模型名只取主名：qwen3:4b-instruct-2507-q4_K_M → qwen3、Qwen/Qwen3-32B-AWQ → qwen3（完整名放在 title 里）
+export const shortModel = (name?: string | null) =>
+  name ? (name.split("/").pop() ?? name).split(":")[0].split("-")[0].toLowerCase() : "—";

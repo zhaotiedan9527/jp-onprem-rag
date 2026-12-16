@@ -107,11 +107,13 @@ def chat_stream(messages: list[dict], max_tokens: int = 2048):
             yield ("token", delta)
 
 
-TRANSLATE_PROMPT = """次の質問を、日本の就業規則を検索するための日本語の質問に翻訳してください。
-就業規則で使われる用語（年次有給休暇、時間外労働、割増賃金、解雇予告、産前産後休業 など）を使うこと。
-翻訳した日本語の質問だけを1行で出力すること。
+# 第一版在提示词里举了「年次有給休暇、時間外労働…」这些用语，4B 会把这串词原样抄进翻译结果，
+# 还会往例子上靠（不孕治疗 → 産前産後休業），召回反而下降。所以只要求「忠实翻译」，不举例。
+TRANSLATE_PROMPT = """Translate the question below into natural Japanese, as an employee would ask about their company's work rules (就業規則).
+Translate faithfully. Do not add, explain, or answer anything. Output only the Japanese question on one line.
 
-質問：{q}"""
+Question: {q}
+Japanese:"""
 
 
 def _is_japanese(text: str) -> bool:
@@ -155,9 +157,13 @@ def retrieve(question: str, chunks, vectors, k: int = config.TOP_K, source: str 
     n = rerank_n or k
     if mode == "bm25":
         hits = bm25.search(q, chunks, n, source=source)
-    elif mode == "hybrid":
+    elif mode == "hybrid" and _is_japanese(q):
         pool = max(n, 20)  # 两边各取 20 块再合并，太少的话互相补不上
         hits = rrf([store.search(q, chunks, vectors, pool, source=source), bm25.search(q, chunks, pool, source=source)])[:n]
+    elif mode == "hybrid":
+        # 查询不是日语（中文/英文没翻译）：BM25 只能靠碰巧相同的汉字，会把向量检索的好结果挤掉
+        # （4B 实测：中文提问 向量 45/46 → 混合 38/46），所以只用向量（bge-m3 本身就能跨语言）
+        hits = store.search(q, chunks, vectors, n, source=source)
     else:
         hits = store.search(q, chunks, vectors, n, source=source)
     if q != question:

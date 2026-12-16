@@ -66,9 +66,11 @@ def main():
         for c in (x for x in cs if x["lang"] == lang):
             hits = ask.retrieve(c["q"], chunks, vectors, args.k, SOURCE, args.rerank, mode=mode, translate=tr)
             got = [article_no(h["title"]) for h in hits]
+            first = next((i for i, a in enumerate(got, 1) if a in c["articles"]), None)
             rows.append({"mode": mode, "lang": lang, "translate": tr, "id": c["id"], "q": c["q"],
                          "query_ja": hits[0].get("query_ja") if hits else None, "articles": c["articles"],
-                         "got": got, "hit": all(a in got for a in c["articles"])})
+                         "got": got, "hit": all(a in got for a in c["articles"]),
+                         "top1": bool(got) and got[0] in c["articles"], "rr": 1 / first if first else 0.0})
         done = [r for r in rows if (r["mode"], r["lang"], r["translate"]) == (mode, lang, tr)]
         print(f"{mode:<7} {lang}{'→ja' if tr else '   '}  Recall@{args.k} {sum(r['hit'] for r in done)}/{len(done)}")
 
@@ -76,12 +78,14 @@ def main():
     lines = [f"# 检索对比（Recall@{args.k}{f'，Rerank {args.rerank}→{args.k}' if args.rerank else ''}）\n",
              f"模型 {config.current()['label']}（翻译用）· 向量 {config.EMB_MODEL} · BM25 分词 {ask.bm25.TOKENIZER} · "
              f"{time.strftime('%Y-%m-%d %H:%M')} · 用时 {(time.time() - t0) / 60:.1f} 分钟\n",
+             f"每格：Recall@{args.k} · 第 1 名就对（Top1）· MRR（正确条文排第几名的倒数的平均，1.00 = 每次都排第 1）\n",
              "| 提问 | " + " | ".join(modes) + " |", "|---|" + "---|" * len(modes)]
     for lang, tr in [("ja", False), ("zh", False)] + ([] if args.no_translate else [("zh", True)]):
         cells = []
         for m in modes:
             rs = [r for r in rows if (r["mode"], r["lang"], r["translate"]) == (m, lang, tr)]
-            cells.append(f"{sum(r['hit'] for r in rs)}/{len(rs)}（{sum(r['hit'] for r in rs) / max(len(rs), 1):.0%}）")
+            n_ = max(len(rs), 1)
+            cells.append(f"{sum(r['hit'] for r in rs) / n_:.0%} · {sum(r['top1'] for r in rs) / n_:.0%} · {sum(r['rr'] for r in rs) / n_:.2f}")
         lines.append(f"| {name[lang]}{' → 翻成日语' if tr else ''} | " + " | ".join(cells) + " |")
 
     lines.append("\n## 没命中的题")

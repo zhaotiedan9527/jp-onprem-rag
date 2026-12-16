@@ -16,7 +16,7 @@
   uv run python -m eval.run_agent_eval --limit 3 --no-judge     # 先试 3 题、不打分
   uv run python -m eval.run_agent_eval --type obligation        # 只跑某一类
   uv run python -m eval.run_agent_eval --ids 1 --repeat 5        # 同一题跑 5 次，看稳定性
-  uv run python -m eval.run_agent_eval --prompt v1               # 用调优前的提示词（对比用）
+  uv run python -m eval.run_agent_eval --prompt v2               # 指定提示词版本 v1 / v2 / v3（对比用，默认 v3）
 
 标准答案是按 2026-12-14 和 db/init/02_seed.sql 的演示数据算的，所以评测时「今天」固定为这一天（只在评测线程里，不影响别的请求）。
 """
@@ -282,7 +282,7 @@ def main():
     ap.add_argument("--no-judge", action="store_true", help="不让 LLM 打分（快）")
     ap.add_argument("--ids", help="只跑这些题，逗号分隔，如 1,5,22")
     ap.add_argument("--repeat", type=int, default=1, help="每题跑几次（看同一题的稳定性）")
-    ap.add_argument("--prompt", choices=agent.PROMPT_VERSIONS, help="提示词版本：v1 = 调优前，v2 = 调优后（默认）")
+    ap.add_argument("--prompt", choices=agent.PROMPT_VERSIONS, help="提示词版本：v1 = 调优前，v2 = 数字照抄，v3 = v2 + 越权拒绝 + 简洁回答（默认）")
     args = ap.parse_args()
     if args.prompt:
         os.environ["AGENT_PROMPT"] = args.prompt

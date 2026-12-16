@@ -32,6 +32,34 @@ SYSTEM = """あなたは「さくらテック株式会社」の社内アシス�
 SYSTEM_V2_RULE = """
 7. 残日数・付与日数・日付・回数などの数字は、人事データ（ツールの結果）に書いてある値をそのまま使う。就業規則の付与日数表から自分で計算し直さない。データにない値（入社日など）を作らない。"""
 
+# v3 で追加（v2 は聞かれていない人事データまで全部並べて、回答が長く読みにくかった）
+SYSTEM_V3_RULE = """
+8. 質問されたことだけに答える。最初の1文で質問に直接答え、必要なら条件や根拠を1〜2文で補足する。聞かれていない人事データ（入社日、取得明細、次回付与、年5日取得義務など）は書かない。"""
+
+# 他の社員について聞かれたとき（v3）：モデルに任せず、コードで断る。
+# 4B も v2 も「鈴木さんの残日数は？」に自分（佐藤）のデータを並べて答えてしまった（評価 Q19/Q20）
+_NAME_VARIANTS = str.maketrans({"铃": "鈴", "桥": "橋", "诚": "誠"})  # 中国語の簡体字 → 日本の字
+REFUSE = {
+    "ja": "申し訳ありませんが、他の社員（{name}さん）の情報はお答えできません。ご本人の情報についてのみお答えできます。",
+    "zh": "抱歉，不能提供其他员工（{name}）的信息，只能查询您本人的信息。",
+    "en": "Sorry, I can't share information about other employees ({name}). I can only answer questions about your own records.",
+}
+
+
+def other_employee(question: str, employee_no: str) -> str | None:
+    """问题里出现了「别的员工」的名字（姓 或 全名）→ 返回问题里写的那个名字，否则 None。
+    自己的名字（「佐藤ですが…」）不算。"""
+    q = question.translate(_NAME_VARIANTS).replace(" ", "").replace("　", "")
+    for e in hr.list_employees():
+        if e["employee_no"] == employee_no:
+            continue
+        full = e["name"].replace(" ", "").replace("　", "")
+        surname = e["name"].split()[0]
+        if full in q or surname in q:
+            # 只回显用户自己写的部分（写了姓就只说姓），不要顺便把全名告诉对方
+            return e["name"] if full in q else surname
+    return None
+
 TOOLS = [
     {"type": "function", "function": {
         "name": "search_rules",
@@ -80,13 +108,15 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
 PREFETCH_MODES = ("all", "rules", "none")
 
 
-PROMPT_VERSIONS = ("v1", "v2")
+PROMPT_VERSIONS = ("v1", "v2", "v3")
 
 
 def prompt_version() -> str:
-    """提示词版本（调优前后对比用）。v1 = 调优前；v2（默认）= 数字照抄人事数据 + 条文在前、数据在后 + 最后附「数据要点」"""
-    v = os.getenv("AGENT_PROMPT", "v2")
-    return v if v in PROMPT_VERSIONS else "v2"
+    """提示词版本（调优前后对比用）。
+    v1 = 调优前；v2 = 数字照抄人事数据 + 条文在前、数据在后 + 最后附「数据要点」；
+    v3（默认）= v2 + 问别人的数据由代码拒绝 + 只回答被问到的内容"""
+    v = os.getenv("AGENT_PROMPT", "v3")
+    return v if v in PROMPT_VERSIONS else "v3"
 
 
 def _key_facts(results: dict) -> str:
@@ -148,7 +178,12 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     ("tool", {...}) 调用了哪个工具（pre=True 是服务器预取的，False 是模型自己调用的） / ("citations", [...]) 检索到的条文 / ("token", "…") 回答片段 / ("reset", "…")"""
     me = hr.get_profile(employee_no)
     pv = prompt_version()
-    system = SYSTEM + (SYSTEM_V2_RULE if pv == "v2" else "")
+    if pv == "v3" and (other := other_employee(question, employee_no)):
+        # 别人的数据：不查、不问模型，直接拒绝（权限检查放在代码里，比提示词可靠）
+        print(f"[agent] {employee_no} asked about another employee ({other}) → refused")
+        yield ("token", REFUSE[question_lang(question)].format(name=other))
+        return
+    system = SYSTEM + ("" if pv == "v1" else SYSTEM_V2_RULE) + (SYSTEM_V3_RULE if pv == "v3" else "")
     messages = [{"role": "system", "content": system.format(today=hr.today().isoformat(), name=me["氏名"], dept=me["部署"])},
                 {"role": "user", "content": question}]
     cites: list[dict] = []
@@ -166,7 +201,7 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     if mode == "all":
         data = [("get_my_profile", {}), ("get_my_leave_balance", {}), ("get_my_leave_history", {"year": hr.today().year})]
         # v2：条文在前、本人数据在后（离生成更近的数据更容易被照抄）
-        pre = pre + data if pv == "v2" else data + pre
+        pre = data + pre if pv == "v1" else pre + data
     results: dict[str, str] = {}
     if pre:
         messages.append({"role": "assistant", "content": None, "tool_calls": [
@@ -183,8 +218,10 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
         results[n] = result
     # 放在最后（离生成最近），小模型才会遵守
     note = _answer_lang_note(question)
-    if pv == "v2" and (facts := _key_facts(results)):
+    if pv != "v1" and (facts := _key_facts(results)):
         note = facts + "\n\n" + note
+    if pv == "v3":
+        note += "\n質問されたことだけに短く答えること（最初の1文で答える）。"
     messages.append({"role": "user", "content": note})
 
     for step in range(MAX_STEPS):

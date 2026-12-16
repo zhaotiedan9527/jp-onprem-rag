@@ -289,7 +289,7 @@ class EvalRequest(BaseModel):
     limit: int | None = Field(None, ge=1, description="只跑前 N 题（不填 = 全部）")
     judge: bool = Field(True, description="是否用 LLM 裁判打分")
     prefetch: Literal["all", "rules", "none", "auto", "matrix"] = Field("all", description="Agent 评测的预取模式；auto = 按问题路由；matrix = 四种都跑")
-    k: int = Field(config.TOP_K, ge=1, le=10, description="RAG 评测的 Top-K")
+    k: int = Field(config.TOP_K, ge=1, le=10, description="Top-K：RAG 评测检索几块；Agent 评测时是 search_rules 取几块")
     rerank: int = Field(0, ge=0, le=50, description="RAG 评测：先检索 N 块再 rerank；0 = 不用")
     retrieval: Literal["vector", "bm25", "hybrid"] | None = Field(None, description="检索方式（不填 = .env 的 RETRIEVAL）")
     translate: bool = Field(False, description="中文/英文提问先翻成日语再检索")

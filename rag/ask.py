@@ -22,13 +22,19 @@ QUERY_TRANSLATE = os.getenv("QUERY_TRANSLATE", "0") == "1"
 _override: contextvars.ContextVar = contextvars.ContextVar("retrieval_override", default=None)
 
 
-def set_retrieval(mode: str | None = None, translate: bool | None = None):
-    _override.set((mode, translate))
+def set_retrieval(mode: str | None = None, translate: bool | None = None, k: int | None = None):
+    _override.set((mode, translate, k))
+
+
+def current_top_k(default: int = config.TOP_K) -> int:
+    """Agent 的 search_rules 取几块：评测时可以临时改（网页评测的 Top-K），否则用 .env 的 TOP_K"""
+    o = _override.get()
+    return o[2] if o and len(o) > 2 and o[2] else default
 
 
 def current_retrieval() -> tuple[str, bool]:
     """(检索方式, 是否翻译)：set_retrieval 设过就用设的，否则用 .env"""
-    mode, tr = _override.get() or (None, None)
+    mode, tr = (_override.get() or (None, None))[:2]
     return (mode if mode in RETRIEVAL_MODES else RETRIEVAL), (QUERY_TRANSLATE if tr is None else tr)
 
 

@@ -14,7 +14,7 @@ import re
 from collections.abc import Iterator
 
 from rag import config, hr
-from rag.ask import _no_think, llm_client, retrieve
+from rag.ask import _no_think, current_top_k, llm_client, retrieve
 
 MAX_STEPS = 5
 
@@ -94,7 +94,7 @@ TOOL_LABELS = {"search_rules": "就業規則を検索", "get_my_profile": "社�
 def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunks, vectors, cites: list) -> str:
     """在服务器上执行工具。employee_no 来自登录信息，不来自模型。"""
     if name == "search_rules":
-        hits = retrieve(args.get("query", ""), chunks, vectors, k=3, source=source)
+        hits = retrieve(args.get("query", ""), chunks, vectors, k=current_top_k(3), source=source)
         cites.extend(h for h in hits if h["id"] not in {c["id"] for c in cites})
         return "\n\n".join(f"[{h['title']}]（p.{h['page']}）\n{h['text']}" for h in hits)
     if name == "get_my_profile":

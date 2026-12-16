@@ -62,11 +62,12 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
     modes = (list(agent.PREFETCH_MODES) if prefetch == "matrix" else [prefetch]) if kind == "agent" else [None]
     params = {"model": config.current()["model"], "label": config.current()["label"], "backend": config.current()["backend"], "judge": judge_model() if judge else None, "judge_prompt": judge_prompt_version() if judge else None,
               "limit": limit, "questions": len(golden), "retrieval": retrieval or ask.RETRIEVAL, "translate": translate}
+    params["k"] = k
     if kind == "agent":
         params["prefetch"] = prefetch
         params["prompt"] = agent.prompt_version()
     else:
-        params.update(k=k, rerank=rerank)
+        params["rerank"] = rerank
     with _lock:
         if _current is not None:
             raise RuntimeError(f"評価 #{_current.run_id} が実行中です。終わるまで待つか、中止してください。")
@@ -80,7 +81,7 @@ def start(kind: str, dataset: str, chunks, vectors, *, limit: int | None = None,
 
 def _run(job: _Job, kind, golden, modes, chunks, vectors, judge, k, rerank, retrieval=None, translate=False):
     global _current
-    ask.set_retrieval(retrieval, translate)  # 只影响这个后台线程
+    ask.set_retrieval(retrieval, translate, k)  # 只影响这个后台线程（Agent 的 search_rules 也用这个 K）
     judge_fn = None
     if judge:
         from eval.judge import judge as judge_fn

@@ -292,11 +292,12 @@ def main():
     ap.add_argument("--ids", help="只跑这些题，逗号分隔，如 1,5,22")
     ap.add_argument("--retrieval", choices=ask.RETRIEVAL_MODES, help="search_rules 的检索方式：vector / bm25 / hybrid（默认 .env 的 RETRIEVAL）")
     ap.add_argument("--translate", action="store_true", help="中文/英文提问先翻成日语再检索条文")
+    ap.add_argument("--k", type=int, help="search_rules 检索几块条文（默认 3）")
     ap.add_argument("--repeat", type=int, default=1, help="每题跑几次（看同一题的稳定性）")
     ap.add_argument("--prompt", choices=agent.PROMPT_VERSIONS, help="提示词版本：v1 = 调优前，v2 = 数字照抄，v3 = v2 + 越权拒绝 + 简洁回答，v4 = v2 + 越权拒绝 + 最后重复问题（默认）")
     args = ap.parse_args()
-    if args.retrieval or args.translate:
-        ask.set_retrieval(args.retrieval, True if args.translate else None)
+    if args.retrieval or args.translate or args.k:
+        ask.set_retrieval(args.retrieval, True if args.translate else None, args.k)
     if args.prompt:
         os.environ["AGENT_PROMPT"] = args.prompt
 

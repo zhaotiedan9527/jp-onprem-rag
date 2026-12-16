@@ -51,6 +51,7 @@ function settingsText(t: T, r: EvalRun) {
   const parts = [shortModel(p.model, p.label, p.backend)];
   if (r.kind === "agent" && p.prompt) parts.push(`prompt ${p.prompt}`);
   if (r.kind === "agent") parts.push(t("s_prefetch", { m: p.prefetch === "matrix" ? t("s_matrix") : (p.prefetch ?? "") }));
+  if (r.kind === "agent" && p.k && p.k !== 3) parts.push(`K=${p.k}`);
   else parts.push(`K=${p.k}${p.rerank ? ` · Rerank ${p.rerank}→${p.k}` : ""}`);
   if (p.limit) parts.push(t("s_first", { n: p.limit }));
   if (p.retrieval && p.retrieval !== "vector") parts.push(p.retrieval);
@@ -81,6 +82,7 @@ export default function EvalPage() {
   // 设置
   const [dataset, setDataset] = useState("golden_agent.jsonl");
   const [retrieval, setRetrieval] = useState("");
+  const [topK, setTopK] = useState(3);
   const [translate, setTranslate] = useState(false);
   const [limit, setLimit] = useState("");
   const [judge, setJudge] = useState(true);
@@ -193,7 +195,7 @@ export default function EvalPage() {
         limit: limit ? Number(limit) : undefined,
         judge,
         prefetch,
-        k: 3,
+        k: topK,
         rerank: useRerank ? 15 : 0,
         retrieval: retrieval || undefined,
         translate,
@@ -272,9 +274,30 @@ export default function EvalPage() {
           ) : (
             <label className={`mt-4 flex items-center gap-2 ${rerankOk ? "" : "opacity-40"}`} title={rerankOk ? "" : t("rerankOff")}>
               <input type="checkbox" disabled={!rerankOk} checked={useRerank} onChange={(e) => setUseRerank(e.target.checked)} />
-              {t("rerank15")}
+              {t("rerank15", { k: topK })}
             </label>
           )}
+
+          <label className="mt-4 block text-xs text-slate-500">{t("topK")}</label>
+          <div className="mt-1 flex items-center gap-2">
+            <input
+              type="range"
+              min={1}
+              max={10}
+              value={topK}
+              onChange={(e) => setTopK(Number(e.target.value))}
+              className="flex-1"
+            />
+            <input
+              type="number"
+              min={1}
+              max={10}
+              value={topK}
+              onChange={(e) => setTopK(Math.min(10, Math.max(1, Number(e.target.value) || 1)))}
+              className="w-14 rounded-md border border-slate-300 px-2 py-1 text-center"
+            />
+          </div>
+          <p className="mt-1 text-xs text-slate-400">{t("topKHint")}</p>
 
           <label className="mt-4 block text-xs text-slate-500">{t("retrievalMode")}</label>
           <select value={retrieval} onChange={(e) => setRetrieval(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5">

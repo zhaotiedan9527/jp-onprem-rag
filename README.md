@@ -152,6 +152,7 @@ docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/03_
 
 ```bash
 docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/04_auth.sql   # 已有数据库时执行一次
+docker compose exec db psql -U hr_admin -d hr -f /docker-entrypoint-initdb.d/05_session.sql   # 同一账号只能一处登录（已有数据库时执行一次）
 uv run python -m api.users add admin --role admin    # 创建管理员（终端里输入密码，只保存哈希）
 uv run python -m api.users demo                      # 5 个演示员工账号 sato / suzuki / takahashi / tanaka / ito（共用一个密码）
 uv run python -m api.users list

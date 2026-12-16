@@ -41,6 +41,11 @@ const dict = {
   notLoggedIn: { ja: "なし（規程QAのみ）", zh: "不选（只问规章）", en: "None (rules Q&A only)" },
   testAs: { ja: "テスト社員", zh: "测试员工", en: "Test as" },
   adminBadge: { ja: "管理者", zh: "管理员", en: "Admin" },
+  kickedOut: {
+    ja: "同じアカウントで別の場所からログインされたため、ログアウトしました。",
+    zh: "该账号已在其他地方登录，你已被下线。",
+    en: "You were signed out because this account signed in somewhere else.",
+  },
   logout: { ja: "ログアウト", zh: "退出", en: "Sign out" },
   loginHeading: { ja: "ログイン", zh: "登录", en: "Sign in" },
   username: { ja: "ユーザー名", zh: "用户名", en: "Username" },

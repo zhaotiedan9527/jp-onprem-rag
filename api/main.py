@@ -52,7 +52,7 @@ app.add_middleware(CORSMiddleware,
                    # 本机 + 局域网（192.168.x.x / 10.x.x.x / 172.16–31.x.x / xxx.local），方便用手机测试
                    allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+"
                                       r"|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[a-z0-9-]+\.local)(:\d+)?",
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Auth-Reason"])
 
 
 # ---------- 请求 / 响应的数据格式（Pydantic 会自动校验，并显示在 /docs 里） ----------

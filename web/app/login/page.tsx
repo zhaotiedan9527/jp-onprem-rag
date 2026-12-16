@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useAuth } from "@/lib/auth";
+import { useEffect, useState } from "react";
+import { NOTICE_KEY, useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 export default function LoginPage() {
@@ -11,6 +11,15 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [kicked, setKicked] = useState(false);
+
+  // 别处登录了同一账号、这里被踢下线时，显示一次提示
+  useEffect(() => {
+    if (window.sessionStorage.getItem(NOTICE_KEY) === "replaced") {
+      window.sessionStorage.removeItem(NOTICE_KEY);
+      setKicked(true); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,6 +45,9 @@ export default function LoginPage() {
           </div>
         </div>
         <h2 className="mt-6 text-lg font-semibold">{t("loginHeading")}</h2>
+        {kicked && (
+          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">{t("kickedOut")}</p>
+        )}
         <label className="mt-4 block text-sm text-slate-600">{t("username")}</label>
         <input
           value={username}

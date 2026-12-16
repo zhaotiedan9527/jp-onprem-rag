@@ -36,8 +36,10 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
 }
 
 // 401（没登录 / 过期）→ 通知 AuthProvider 退出并跳到登录页
+// X-Auth-Reason: replaced = 同じアカウントで別の場所からログインされた（こちらは追い出された）
 function check401(r: Response) {
-  if (r.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event("auth:expired"));
+  if (r.status === 401 && typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("auth:expired", { detail: r.headers.get("X-Auth-Reason") }));
 }
 
 async function errorOf(r: Response): Promise<Error> {

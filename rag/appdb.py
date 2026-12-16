@@ -126,6 +126,24 @@ def touch_login(username: str):
     _q("UPDATE app.users SET last_login_at = now() WHERE username = %s", username)
 
 
+_session_ok = True
+
+
+def set_session(username: str, session_id: str) -> bool:
+    """登录时记下「最新的这次登录」。旧数据库还没有 session_id 列时返回 False（功能自动关闭，照常能登录）"""
+    global _session_ok
+    try:
+        _q("UPDATE app.users SET session_id = %s WHERE username = %s", session_id, username)
+        _session_ok = True
+        return True
+    except psycopg.errors.UndefinedColumn:
+        if _session_ok:
+            print("[auth] app.users に session_id 列がありません → 同時ログイン制限は無効。"
+                  "db/init/05_session.sql を実行してください")
+        _session_ok = False
+        return False
+
+
 def list_users() -> list[dict]:
     return _iso(_q("SELECT username, role, employee_no, display_name, created_at, last_login_at FROM app.users ORDER BY id"))
 

@@ -15,6 +15,7 @@ type Ctx = {
   logout: () => void;
 };
 const AuthContext = createContext<Ctx | null>(null);
+export const NOTICE_KEY = "auth-notice";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
@@ -37,13 +38,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMe(u);
       setStatus("in");
     }).catch(() => alive && logout());
-    const onExpired = () => logout();
+    const onExpired = (e: Event) => {
+      // 被别处的登录踢下线 → 记下原因，登录页显示提示
+      if ((e as CustomEvent).detail === "replaced") window.sessionStorage.setItem(NOTICE_KEY, "replaced");
+      logout();
+    };
     window.addEventListener("auth:expired", onExpired); // 任何请求返回 401 时
     return () => {
       alive = false;
       window.removeEventListener("auth:expired", onExpired);
     };
   }, [logout]);
+
+  // 登录中每 15 秒（以及切回这个标签页时）确认一次：别处登录了同一账号的话，这里马上退出，不用等下一次操作
+  useEffect(() => {
+    if (status !== "in") return;
+    const check = () => {
+      if (document.visibilityState === "visible") fetchMe().catch(() => {});
+    };
+    const id = window.setInterval(check, 15000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [status]);
 
   // 没登录 → 登录页；已登录还在登录页 → 首页
   useEffect(() => {

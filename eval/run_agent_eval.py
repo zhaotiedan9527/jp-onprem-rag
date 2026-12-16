@@ -122,10 +122,13 @@ def check(g: dict, r: dict) -> dict:
     # 回答里假名多 → 日文；英文题看拉丁字母是否占多数（条款名「第23条（年次有給休暇）」可以保留日文）
     q_lang = agent.question_lang(g["question"])
     ans = r["answer"]
-    kana = len(re.findall(r"[\u3040-\u30ff]", ans))
-    cjk = len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", ans))
-    latin = len(re.findall(r"[A-Za-z]", ans))
-    a_ja = kana >= max(3, len(ans) * 0.05)
+    # 判断语言时去掉「（根拠：人事データ：…）」这类出处行：规则要求出处用日文写法，不能因此判成日文回答
+    body = re.sub(r"[（(]?(根拠|根据|依据|出典|Reference|Source)[：:].*", "", ans)
+    body = re.sub(r"第\s*\d+\s*条[^\s，。、,.]*", "", body)
+    kana = len(re.findall(r"[\u3040-\u30ff]", body))
+    cjk = len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", body))
+    latin = len(re.findall(r"[A-Za-z]", body))
+    a_ja = kana >= max(3, len(body) * 0.05)
     if q_lang == "en":
         lang_ok = latin > cjk
     else:

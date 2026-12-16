@@ -2,7 +2,7 @@
 // 不设置时：用「打开这个网页的主机名」的 8080 端口。这样局域网里的手机用 http://192.168.x.x:3000 打开时，
 // API 也会去 http://192.168.x.x:8080，而不是手机自己的 localhost
 // Agent 的预取模式（见 docs/notes/agent_model_comparison.md）
-export type Prefetch = "all" | "rules" | "none";
+export type Prefetch = "all" | "rules" | "none" | "auto";
 
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL ||

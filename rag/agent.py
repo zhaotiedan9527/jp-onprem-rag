@@ -110,7 +110,29 @@ def _run_tool(name: str, args: dict, employee_no: str, source: str | None, chunk
     return f"未知のツール：{name}"
 
 
-PREFETCH_MODES = ("all", "rules", "none")
+PREFETCH_MODES = ("all", "rules", "none", "auto")
+
+# 问题路由（prefetch=auto）：先用代码判断「这道题要不要本人数据」，只预取需要的。
+# 只问规则的题（如「時間単位年休は年に何日まで？」）如果也塞进本人数据，
+# 4B 会被数据带偏（v4 的 Q17 答成 10 日），所以规则题只预取条文。
+# 规则：问题里有「本人」的线索 → all（条文 + 本人数据）；没有 → rules（只要条文）。
+# 拿不准时宁可多取（all）：多给数据最多啰嗦，少给数据会答不出来。
+_PERSONAL_CUES = [
+    # 第一人称
+    r"私|わたし|僕|自分|うち", r"我", r"\b(I|my|me|mine|I'm|I've)\b",
+    # 问的是「现在的状态 / 自己的记录」
+    r"残り|残日|残って|残数|あと何|まだ.*(使|取)|何日使え|使える", r"剩|还有几|还能", r"\b(left|remaining)\b",
+    r"次回|次に|今度", r"下次|下一次", r"\bnext\b",
+    r"今年|去年|今月|先月", r"今年|去年|这个月|上个月", r"this year|last year|this month",
+    r"取りました|取った|使った|休んだ|達成", r"请了|休了|用了|达成", r"\b(did I|have I|took)\b",
+    r"勤続|入社|給与|給料", r"工龄|入职|工资", r"\b(salary|joined|tenure)\b",
+]
+
+
+def route_question(question: str) -> str:
+    """prefetch=auto 时用：返回 all（要本人数据）或 rules（只要条文）"""
+    q = question.strip()
+    return "all" if any(re.search(p, q, re.I) for p in _PERSONAL_CUES) else "rules"
 
 
 PROMPT_VERSIONS = ("v1", "v2", "v3", "v4")
@@ -203,6 +225,10 @@ def run(question: str, employee_no: str, chunks, vectors, source: str | None = N
     #          保证回答里引用的条文一定来自检索（32B 不预取时会凭记忆写「第23条」）
     #   none（=0）：全部交给模型（对比实验用）
     mode = prefetch or default_prefetch()  # 请求里指定了（网页上切换）就用请求的，否则用 .env 的 AGENT_PREFETCH
+    if mode == "auto":
+        mode = route_question(question)
+        print(f"[agent] route → {mode}")
+        yield ("route", mode)
     pre = [("search_rules", {"query": question})] if mode in ("all", "rules") else []
     if mode == "all":
         data = [("get_my_profile", {}), ("get_my_leave_balance", {}), ("get_my_leave_history", {"year": hr.today().year})]

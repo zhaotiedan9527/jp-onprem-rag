@@ -199,7 +199,7 @@ class ChatRequest(BaseModel):
     employee_no: str | None = Field(None, description="admin 用：以哪个员工的身份测试。普通用户填了也无效（由登录账号决定）",
                                     examples=["E1001"])
     source: str | None = Field("モデル就業規則.pdf", description="查规则时用哪份文档")
-    prefetch: Literal["all", "rules", "none"] | None = Field(
+    prefetch: Literal["all", "rules", "none", "auto"] | None = Field(
         None, description="预取模式：all=本人数据+条文都先查好（小模型）/ rules=只强制检索条文（大模型推荐）/ none=全交给模型。不填=服务器默认（AGENT_PREFETCH）")
 
 
@@ -288,7 +288,7 @@ class EvalRequest(BaseModel):
     dataset: str = Field(..., examples=["golden_agent.jsonl"], description="GET /eval/datasets 里的文件名")
     limit: int | None = Field(None, ge=1, description="只跑前 N 题（不填 = 全部）")
     judge: bool = Field(True, description="是否用 LLM 裁判打分")
-    prefetch: Literal["all", "rules", "none", "matrix"] = Field("all", description="Agent 评测的预取模式；matrix = 三种都跑")
+    prefetch: Literal["all", "rules", "none", "auto", "matrix"] = Field("all", description="Agent 评测的预取模式；auto = 按问题路由；matrix = 四种都跑")
     k: int = Field(config.TOP_K, ge=1, le=10, description="RAG 评测的 Top-K")
     rerank: int = Field(0, ge=0, le=50, description="RAG 评测：先检索 N 块再 rerank；0 = 不用")
 

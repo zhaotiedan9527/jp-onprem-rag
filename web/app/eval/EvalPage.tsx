@@ -259,6 +259,7 @@ export default function EvalPage() {
                 <option value="all">{t("pfAll")}</option>
                 <option value="rules">{t("prefetchRules")}</option>
                 <option value="none">{t("prefetchNone")}</option>
+              <option value="auto">{t("prefetchAuto")}</option>
                 <option value="matrix">{t("pfMatrix")}</option>
               </select>
             </>

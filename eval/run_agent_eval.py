@@ -12,7 +12,7 @@
 用法（需要 PostgreSQL 起着：docker compose up -d db）：
   uv run python -m eval.run_agent_eval                          # 21 题，用 .env 的 AGENT_PREFETCH
   uv run python -m eval.run_agent_eval --prefetch none          # 指定预取模式：all / rules / none
-  uv run python -m eval.run_agent_eval --prefetch matrix        # 三种模式各跑一遍，出对比表
+  uv run python -m eval.run_agent_eval --prefetch matrix        # 四种模式（all/rules/none/auto）各跑一遍，出对比表
   uv run python -m eval.run_agent_eval --limit 3 --no-judge     # 先试 3 题、不打分
   uv run python -m eval.run_agent_eval --type obligation        # 只跑某一类
   uv run python -m eval.run_agent_eval --ids 1 --repeat 5        # 同一题跑 5 次，看稳定性
@@ -44,7 +44,7 @@ SOURCE = "モデル就業規則.pdf"
 def run_one(g: dict, chunks, vectors, prefetch: str) -> dict:
     """跑一道题，收集：调用了哪些工具（预取/模型自己）、最终回答、引用的条文、用时"""
     t0 = time.time()
-    tools, answer, cites = [], "", []
+    tools, answer, cites, route = [], "", [], None
     try:
         for kind, payload in agent.run(g["question"], g["employee"], chunks, vectors, source=SOURCE, prefetch=prefetch):
             if kind == "tool":
@@ -55,10 +55,12 @@ def run_one(g: dict, chunks, vectors, prefetch: str) -> dict:
                 answer = payload
             elif kind == "citations":
                 cites = payload
+            elif kind == "route":  # prefetch=auto 时，代码判断出来的实际模式
+                route = payload
         error = None
     except Exception as e:  # LLM / DB 连不上之类，记下来继续跑
         error = f"{type(e).__name__}: {e}"
-    return {"tools": tools, "answer": answer.strip(), "cites": cites, "error": error,
+    return {"tools": tools, "answer": answer.strip(), "cites": cites, "error": error, "route": route,
             "seconds": round(time.time() - t0, 1)}
 
 
@@ -202,7 +204,7 @@ def eval_one(g: dict, chunks, vectors, mode: str, judge_fn=None) -> dict:
     else:
         j = judge_fn(g["question"], g["answer"], r["answer"], judge_reference(g)) if judge_fn else {"score": None, "reason": ""}
         j = cap_by_language(j, c["lang_ok"])
-    return {"mode": mode, "prompt": agent.prompt_version(), "judge_prompt": judge_prompt_version() if judge_fn else None, "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
+    return {"mode": mode, "prompt": agent.prompt_version(), "judge_prompt": judge_prompt_version() if judge_fn else None, "route": r["route"], "id": g["id"], "type": g["type"], "employee": g["employee"], "question": g["question"],
             "gold": g["answer"], "answer": r["answer"], "error": r["error"],
             "tools": [("pre:" if t["pre"] else "") + t["name"] for t in r["tools"]],
             "cited_articles": sorted({a for x in r["cites"] for a in articles_in(x.get("title", ""))}),
@@ -215,7 +217,7 @@ def _mark(b) -> str:
 
 def format_row(row: dict, i: int, n: int) -> str:
     return (f"\n=== [{row['mode']} {i}/{n}] Q{row['id']}（{TYPE_NAMES.get(row['type'], row['type'])}，{row['employee']}）{row['question']}\n"
-            f"工具：{row['tools'] or '（没有调用）'}\n"
+            f"工具：{row['tools'] or '（没有调用）'}{'  路由 → ' + row['route'] if row.get('route') else ''}\n"
             f"标准答案：{row['gold']}\n"
             f"Agent 回答：{row['answer'] or row['error']}\n"
             f"工具 {_mark(row['tool_ok'])}  模型自主 {_mark(row['tool_ok_model'])}  依据 {_mark(row['grounded'])}"
@@ -282,7 +284,7 @@ def summarize(rows: list[dict], modes: list[str], n_questions: int, minutes: flo
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("path", nargs="?", default="eval/golden_agent.jsonl")
-    ap.add_argument("--prefetch", default=None, help="all / rules / none / matrix（三种都跑）。不填 = .env 的 AGENT_PREFETCH")
+    ap.add_argument("--prefetch", default=None, help="all / rules / none / auto（按问题路由）/ matrix（四种都跑）。不填 = .env 的 AGENT_PREFETCH")
     ap.add_argument("--type", help="只跑某一类：" + " / ".join(TYPE_NAMES))
     ap.add_argument("--limit", type=int)
     ap.add_argument("--no-judge", action="store_true", help="不让 LLM 打分（快）")

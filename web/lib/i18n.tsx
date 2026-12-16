@@ -88,6 +88,7 @@ const dict = {
   prefetchAll: { ja: "全部", zh: "全部", en: "All" },
   prefetchRules: { ja: "条文のみ", zh: "仅条文", en: "Rules only" },
   prefetchNone: { ja: "なし", zh: "不预取", en: "None" },
+  prefetchAuto: { ja: "自動（質問で判定）", zh: "自动（按问题判断）", en: "Auto (by question)" },
   rerankOff: { ja: "reranker 未設定", zh: "未配置 reranker", en: "Reranker not configured" },
 
   // ---- 聊天页 主体 ----
@@ -146,7 +147,7 @@ const dict = {
   ds_agent: { ja: "Agent（規則＋人事DB {n} 題）", zh: "Agent（规则＋人事库 {n} 题）", en: "Agent (rules + HR DB, {n} Qs)" },
   prefetchMode: { ja: "事前取得モード", zh: "预取模式", en: "Prefetch mode" },
   pfAll: { ja: "全部（本人データ＋条文）", zh: "全部（本人数据＋条文）", en: "All (personal data + rules)" },
-  pfMatrix: { ja: "3モードを比較（時間 3 倍）", zh: "3 种模式对比（时间 ×3）", en: "Compare all 3 modes (3× time)" },
+  pfMatrix: { ja: "4モードを比較（時間 4 倍）", zh: "4 种模式对比（时间 ×4）", en: "Compare all 4 modes (4× time)" },
   rerank15: { ja: "Reranker（15 → 3）", zh: "Reranker（15 → 3）", en: "Reranker (15 → 3)" },
   questions: { ja: "題数（空欄 = 全部{n}）", zh: "题数（留空 = 全部{n}）", en: "Questions (blank = all{n})" },
   questionsN: { ja: " {n} 題", zh: " {n} 题", en: " {n}" },
@@ -181,7 +182,7 @@ const dict = {
   st_failed: { ja: "失敗", zh: "失败", en: "Failed" },
   st_cancelled: { ja: "中止", zh: "已中止", en: "Cancelled" },
   s_prefetch: { ja: "事前取得 {m}", zh: "预取 {m}", en: "prefetch {m}" },
-  s_matrix: { ja: "3モード比較", zh: "3 种模式对比", en: "3-mode comparison" },
+  s_matrix: { ja: "全モード比較", zh: "全部模式对比", en: "all-mode comparison" },
   s_first: { ja: "先頭 {n} 題", zh: "前 {n} 题", en: "first {n}" },
   s_nojudge: { ja: "採点なし", zh: "不打分", en: "no scoring" },
   r_acc: { ja: "正答率", zh: "正答率", en: "Accuracy" },

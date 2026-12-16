@@ -289,7 +289,7 @@ export default function ChatPage() {
             <span className="text-slate-400">{t("testAs")}</span>
             <span className="min-w-0 flex-1 truncate font-medium">
               {users.find((u) => u.employee_no === me)?.name ?? t("notLoggedIn")}
-              {me && ` · ${prefetch === "all" ? t("prefetchAll") : prefetch === "rules" ? t("prefetchRules") : t("prefetchNone")}`}
+              {me && ` · ${prefetch === "all" ? t("prefetchAll") : prefetch === "rules" ? t("prefetchRules") : prefetch === "auto" ? t("prefetchAuto") : t("prefetchNone")}`}
             </span>
             <span className="text-slate-400">{ctlOpen ? "▴" : "▾"}</span>
           </button>
@@ -342,6 +342,7 @@ export default function ChatPage() {
               <option value="all">{t("prefetchAll")}</option>
               <option value="rules">{t("prefetchRules")}</option>
               <option value="none">{t("prefetchNone")}</option>
+              <option value="auto">{t("prefetchAuto")}</option>
             </select>
           </label>
         </div>
